@@ -1,5 +1,6 @@
 package io.github.durd.nowplaying;
 
+import android.Manifest;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -15,7 +16,9 @@ import android.service.notification.NotificationListenerService;
 import android.util.Log;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -34,6 +37,8 @@ public class NowPlayingListener extends NotificationListenerService {
     private static final long POLL_MS = 5000;
     // A position further than this from where the last report says it should be is a seek: report it.
     private static final long SEEK_MS = 3000;
+    // Unchanged reports are sent again this often, so Home Assistant can tell a quiet app from a dead one.
+    private static final long HEARTBEAT_MS = 15 * 60 * 1000;
 
     // Written on the main thread, read on the poll thread.
     private volatile HandlerThread thread;
@@ -50,6 +55,9 @@ public class NowPlayingListener extends NotificationListenerService {
             if (!current()) return;
             handler.removeCallbacks(this);
             if (getSystemService(PowerManager.class).isInteractive()) {
+                // Granted over ADB, so only ADB brings it back; without it every dumpsys comes back empty.
+                Diag.problem("dump", checkSelfPermission(Manifest.permission.DUMP) == PackageManager.PERMISSION_GRANTED
+                        ? null : "the DUMP permission is not granted: no sessions or HDMI sources can be read");
                 check(read());
                 handler.postDelayed(this, POLL_MS);
             } else {
@@ -84,7 +92,7 @@ public class NowPlayingListener extends NotificationListenerService {
     public void onListenerConnected() {
         // The system can connect a listener more than once (a rebind after access is regranted).
         if (thread != null) return;
-        Log.i(TAG, "listener connected");
+        Diag.i("listener connected");
         NowPlayingListener previous = owner;
         owner = this;
         if (previous != null && previous != this) previous.onListenerDisconnected();
@@ -103,7 +111,7 @@ public class NowPlayingListener extends NotificationListenerService {
     @Override
     public void onListenerDisconnected() {
         if (thread == null) return;
-        Log.i(TAG, "listener disconnected");
+        Diag.i("listener disconnected");
         unregisterReceiver(screen);
         getSystemService(AudioManager.class).unregisterAudioPlaybackCallback(audio);
         thread.quitSafely();
@@ -150,7 +158,9 @@ public class NowPlayingListener extends NotificationListenerService {
 
     private void check(Report now) {
         if (now == null) return;   // dumpsys failed; already logged, try again next poll
-        if (last != null && now.sameAs(last) && !seeked(now)) return;
+        now.problems = Diag.problems();
+        boolean due = SystemClock.elapsedRealtime() - lastSentAt >= HEARTBEAT_MS;
+        if (last != null && now.sameAs(last) && !seeked(now) && !due) return;
         if (now.appName == null) now.appName = label(now.app);
         // Discovery can block for seconds; a disconnect meanwhile hands the job to a new poll thread.
         if (!webhook.connect() || !current()) return;
@@ -193,6 +203,7 @@ public class NowPlayingListener extends NotificationListenerService {
         long positionMs = -1;
         byte[] artwork;      // JPEG
         String description;  // the session's metadata as dumpsys printed it, to find its artwork; not sent
+        Map<String, String> problems = Collections.emptyMap();   // code -> what it means
 
         static Report off() {
             Report r = new Report();
@@ -204,7 +215,7 @@ public class NowPlayingListener extends NotificationListenerService {
             return state.equals(o.state) && Objects.equals(app, o.app)
                     && Objects.equals(title, o.title) && Objects.equals(artist, o.artist)
                     // Apps often set the picture a moment after the title: that is a change to send too.
-                    && Arrays.equals(artwork, o.artwork);
+                    && Arrays.equals(artwork, o.artwork) && problems.equals(o.problems);
         }
     }
 }

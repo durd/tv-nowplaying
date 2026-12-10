@@ -1,7 +1,6 @@
 package io.github.durd.nowplaying;
 
 import android.os.SystemClock;
-import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -93,7 +92,7 @@ final class Sessions {
                             cur.speed = Float.parseFloat(m.group(3));
                             cur.updated = Long.parseLong(m.group(4));
                         } else {
-                            Log.w(NowPlayingListener.TAG, "unparsed: " + line);
+                            Diag.w("unparsed: " + line);
                         }
                     } else if (line.startsWith("metadata:") && line.contains("description=")) {
                         cur.description = line.substring(line.indexOf("description=") + "description=".length());
@@ -101,13 +100,15 @@ final class Sessions {
                     }
                 }
             }
-            if (p.waitFor() != 0 || out.isEmpty()) {
-                // No DUMP permission answers with a permission-denial line and no sessions.
-                Log.w(NowPlayingListener.TAG, "dumpsys media_session gave no sessions; is DUMP granted?");
+            if (p.waitFor() != 0) {
+                Diag.problem("media_session", "dumpsys media_session fails (exit " + p.exitValue() + ")");
+            } else {
+                Diag.problem("media_session", null);
             }
             return out;
         } catch (Exception e) {
-            Log.w(NowPlayingListener.TAG, "dumpsys media_session failed", e);
+            Diag.problem("media_session", "dumpsys media_session fails (" + e.getClass().getSimpleName()
+                    + "): nothing is reported");
             return null;
         }
     }

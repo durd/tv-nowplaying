@@ -132,7 +132,7 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
 
     @callback
     def _on_report(self, report: dict[str, Any]) -> None:
-        self._report = {k: v for k, v in report.items() if k != "artwork"}
+        self._report = {k: v for k, v in report.items() if k not in ("artwork", "log")}
         self._art = _jpeg(report.get("artwork"))
         self._art_hash = hashlib.sha256(self._art).hexdigest()[:16] if self._art else None
         if isinstance(inputs := report.get("inputs"), list):

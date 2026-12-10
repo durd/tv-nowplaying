@@ -2,24 +2,80 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 import logging
+from typing import Any
 
 from aiohttp import web
 
 from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_WEBHOOK_ID, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import CONF_WEBHOOK_ID, STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN, Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, signal
+from .const import CONF_CONTROL_ENTITY, DOMAIN, problems_signal, signal
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.MEDIA_PLAYER, Platform.UPDATE]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.MEDIA_PLAYER, Platform.UPDATE]
+
+# The app sends its report again every 15 minutes while the TV is on (app 0.7.0 and later): silence for
+# twice that, and a bit, means it has stopped.
+NOT_REPORTING_AFTER = timedelta(minutes=35)
+# Problems the app reports that only ADB can fix: raised as repairs too.
+REPAIRS = {"dump"}
+
+type TvNowPlayingConfigEntry = ConfigEntry[TvData]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Receive the TV's reports on the entry's webhook and set up its media player."""
+@dataclass
+class TvData:
+    """What the app last told Home Assistant beyond what plays: its problems and its last log lines."""
+
+    last_report: datetime | None = None
+    report: dict[str, Any] = field(default_factory=dict)
+    problems: dict[str, str] = field(default_factory=dict)
+    log: list[str] = field(default_factory=list)
+
+    def not_reporting(self, hass: HomeAssistant, control_entity: str | None) -> bool:
+        """Whether the TV is on but the app has sent nothing, not even its heartbeat, for a while.
+
+        Only an app known to send a heartbeat can be missed: one that has reported since Home Assistant
+        started, with `problems` (0.7.0 and later). Older apps can stay quiet for hours.
+        """
+        if self.last_report is None or "problems" not in self.report:
+            return False
+        now = dt_util.utcnow()
+        control = hass.states.get(control_entity) if control_entity else None
+        control_on = control is not None and control.state not in (STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN)
+        if self.report.get("state") == "off":
+            # Screen off: the app stops checking, so silence is expected, unless the TV has come on since
+            # (by the control entity, which a lag can't turn into a false alarm: it must change after "off").
+            return (
+                control_on
+                and control.last_changed > self.last_report
+                and now - control.last_changed >= NOT_REPORTING_AFTER
+            )
+        if now - self.last_report < NOT_REPORTING_AFTER:
+            return False
+        # No control entity to ask: go by the app's own last word, which isn't "off".
+        return control_on if control is not None else True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: TvNowPlayingConfigEntry) -> bool:
+    """Receive the TV's reports on the entry's webhook and set up its entities."""
+    entry.runtime_data = data = TvData()
+
+    @callback
+    def update_problems(*_: Any) -> None:
+        _issue(hass, entry, "not_reporting", data.not_reporting(hass, entry.options.get(CONF_CONTROL_ENTITY)))
+        for code in REPAIRS:
+            _issue(hass, entry, code, code in data.problems)
+        async_dispatcher_send(hass, problems_signal(entry.entry_id))
 
     async def handle(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response | None:
         try:
@@ -28,21 +84,58 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return web.Response(status=400)
         if not isinstance(report, dict) or "state" not in report:
             return web.Response(status=400)
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            art = report.get("artwork")
-            _LOGGER.debug("Report: %s", report | {"artwork": f"{len(art)} chars"} if isinstance(art, str) else report)
+        # The artwork is large and the log holds titles: neither goes into Home Assistant's own log.
+        data.report = {k: v for k, v in report.items() if k not in ("artwork", "log")}
+        _LOGGER.debug("Report: %s", data.report)
+        data.last_report = dt_util.utcnow()
+        data.problems = _problems(report.get("problems"))
+        if isinstance(log := report.get("log"), list):
+            data.log = [str(line) for line in log]
         async_dispatcher_send(hass, signal(entry.entry_id), report)
+        update_problems()
         return None
 
     # The TV posts from the LAN; local_only keeps the webhook unreachable through Nabu Casa or a proxy.
     webhook.async_register(
         hass, DOMAIN, entry.title, entry.data[CONF_WEBHOOK_ID], handle, local_only=True, allowed_methods=["POST"]
     )
+    entry.async_on_unload(async_track_time_interval(hass, update_problems, timedelta(minutes=1)))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Stop listening and remove the media player."""
+async def async_unload_entry(hass: HomeAssistant, entry: TvNowPlayingConfigEntry) -> bool:
+    """Stop listening and remove the entities."""
     webhook.async_unregister(hass, entry.data[CONF_WEBHOOK_ID])
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: TvNowPlayingConfigEntry) -> None:
+    """Take this TV's repairs with it."""
+    for code in REPAIRS | {"not_reporting"}:
+        ir.async_delete_issue(hass, DOMAIN, f"{entry.entry_id}_{code}")
+
+
+def _problems(problems: Any) -> dict[str, str]:
+    """The app's problems as code -> message; none from apps before 0.7.0."""
+    if not isinstance(problems, list):
+        return {}
+    return {str(p["code"]): str(p.get("message") or "") for p in problems if isinstance(p, dict) and p.get("code")}
+
+
+@callback
+def _issue(hass: HomeAssistant, entry: ConfigEntry, code: str, active: bool) -> None:
+    """Raises or clears one of the TV's repairs."""
+    issue_id = f"{entry.entry_id}_{code}"
+    if not active:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key=code,
+        translation_placeholders={"name": entry.title},
+    )
