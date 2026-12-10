@@ -26,6 +26,7 @@ It has two parts:
 |---|---|---|---|
 | SmartTube (YouTube) | playing / paused | video title | channel |
 | Netflix | playing / paused | — (Netflix doesn't say) | — |
+| Plex | playing / paused | episode or movie title | the show, as the series title |
 | Plex, with the Plex client entity set | playing / paused | episode or movie title | series, season, episode, poster |
 | An HDMI source | `on` | input, e.g. `HDMI 1` | the device's HDMI-CEC name as the app name |
 | Home screen, menus | idle | | |
