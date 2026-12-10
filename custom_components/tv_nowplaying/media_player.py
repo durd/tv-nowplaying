@@ -25,6 +25,7 @@ from homeassistant.components.media_player import (
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
+    MediaType,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_ENTITY_PICTURE, ATTR_SUPPORTED_FEATURES, STATE_OFF
@@ -238,6 +239,11 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
             return plex.attributes.get(ATTR_MEDIA_SERIES_TITLE)
         # Without the Plex client entity: the subtitle of Plex's own session, the show for an episode.
         return self._report.get("artist") if self._report.get("app") == PLEX_APP else None
+
+    @property
+    def media_content_type(self) -> MediaType | None:
+        # Cards show the series (and S1E2) under the title only for a TV show; else the app's name.
+        return MediaType.TVSHOW if self.media_series_title else None
 
     @property
     def media_season(self) -> str | None:
