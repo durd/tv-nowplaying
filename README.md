@@ -31,7 +31,7 @@ It has two parts:
 
 A set-top box on HDMI never tells the TV its channel, so an HDMI source is only ever `on`. Other apps
 work as far as they publish a media session; what they put in it varies, artwork included. Of the apps
-tested, SVT Play gives artwork; SmartTube (its session can't be reached), Netflix, Disney+ and Max don't,
+tested, SVT Play and Plex give artwork (Plex a few seconds after playback starts); SmartTube (its session can't be reached), Netflix, Disney+ and Max don't,
 so for them it comes from the artwork entity, if one is set.
 
 ## Setup
