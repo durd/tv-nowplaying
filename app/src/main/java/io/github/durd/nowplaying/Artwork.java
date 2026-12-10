@@ -4,6 +4,10 @@ import android.app.Notification;
 import android.content.ComponentName;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
@@ -22,7 +26,8 @@ import java.util.List;
 /**
  * The reported session's artwork, as a JPEG for Home Assistant. dumpsys has none, so it comes from the
  * session's MediaController: notification access lists active sessions, and a media notification carries
- * its session's token, the only way to a session its app never marks active. Links (http, content) are
+ * its session's token, the only way to a session its app never marks active; that notification's picture is
+ * the fallback for a session without one. Links (http, content) are
  * fetched here, so Home Assistant never fetches a URL the TV sent it. Use on the poll thread only.
  */
 final class Artwork {
@@ -64,8 +69,9 @@ final class Artwork {
     }
 
     private byte[] find(String pkg, String description) {
-        MediaMetadata m = metadata(pkg, description);
-        if (m == null) return null;
+        MediaController c = controller(pkg, description);
+        if (c == null) return null;
+        MediaMetadata m = c.getMetadata();
         for (String key : BITMAPS) {
             Bitmap b = m.getBitmap(key);
             if (b == null) continue;
@@ -82,7 +88,45 @@ final class Artwork {
             return remember(uri, jpeg(load(uri)));
         }
         found += " none in metadata,";
+        // Some apps (Plex, for some titles) leave the picture out of the session but put it on the session's
+        // media notification: its large icon, only taken from a notification that carries this session.
+        Bitmap icon = notificationPicture(pkg, c.getSessionToken());
+        if (icon == null) return null;
+        found += " notification picture " + icon.getWidth() + "x" + icon.getHeight() + ",";
+        if (lastSource instanceof Bitmap && icon.sameAs((Bitmap) lastSource)) return lastJpeg;
+        return remember(icon, jpeg(icon));
+    }
+
+    @SuppressWarnings("deprecation")   // getParcelable(String, Class) needs API 33; the TV runs 30
+    private Bitmap notificationPicture(String pkg, MediaSession.Token session) {
+        try {
+            StatusBarNotification[] posted = listener.getActiveNotifications();
+            for (StatusBarNotification n : posted == null ? new StatusBarNotification[0] : posted) {
+                if (!pkg.equals(n.getPackageName())) continue;
+                Notification notification = n.getNotification();
+                if (!session.equals(notification.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION))) continue;
+                Icon icon = notification.getLargeIcon();
+                if (icon != null) return bitmap(icon.loadDrawable(listener));
+                Object legacy = notification.extras.get(Notification.EXTRA_LARGE_ICON);
+                if (legacy instanceof Bitmap) return (Bitmap) legacy;
+            }
+        } catch (RuntimeException e) {
+            Diag.w("notification picture: " + e);
+        }
         return null;
+    }
+
+    private static Bitmap bitmap(Drawable d) {
+        if (d == null) return null;
+        if (d instanceof BitmapDrawable) return ((BitmapDrawable) d).getBitmap();
+        int w = d.getIntrinsicWidth();
+        int h = d.getIntrinsicHeight();
+        if (w <= 0 || h <= 0) return null;
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(b);
+        d.setBounds(0, 0, w, h);
+        d.draw(canvas);
+        return b;
     }
 
     private byte[] remember(Object source, byte[] jpeg) {
@@ -91,8 +135,9 @@ final class Artwork {
         return jpeg;
     }
 
+    /** The package's session whose metadata dumpsys described as `description`, or null. */
     @SuppressWarnings("deprecation")   // getParcelable(String, Class) needs API 33; the TV runs 30
-    private MediaMetadata metadata(String pkg, String description) {
+    private MediaController controller(String pkg, String description) {
         List<MediaController> controllers = new ArrayList<>();
         try {
             MediaSessionManager sessions = listener.getSystemService(MediaSessionManager.class);
@@ -124,7 +169,7 @@ final class Artwork {
             String d = m.getDescription().toString().trim();
             if (description.equals(d)) {
                 found += " session " + (i < active ? "active" : "from notification") + ",";
-                return m;
+                return c;
             }
             unmatched.add(d);
         }

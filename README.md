@@ -146,7 +146,9 @@ From a computer, run `./install.sh <webhook id>` again.
   only when the state, app or title changes or the position jumps. Screen off sends `off`.
 - Artwork comes from the playing session's `MediaController`, which notification access opens: through
   `getActiveSessions`, or through the session token a media notification carries. The app matches it to
-  the session it reports, downloads a linked picture itself, and sends a JPEG of at most 512 px.
+  the session it reports, downloads a linked picture itself, and sends a JPEG of at most 512 px. When the
+  session has no picture, it takes the picture of the media notification that carries that session (Plex
+  leaves some titles' pictures out of its session but not out of its notification).
 - It finds Home Assistant over mDNS (`_home-assistant._tcp`) and posts to the address and port Home
   Assistant advertises, at `/api/webhook/<id>`. The webhook only accepts requests from the local network.
 - For commands, the app keeps a GET request open to the same webhook while the screen is on. Home
