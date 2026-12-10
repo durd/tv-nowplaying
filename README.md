@@ -104,9 +104,13 @@ Homebrew's `openjdk@17` and `android-commandlinetools`, else set `JAVA_HOME` and
 ## Updating
 
 1. Update **TV Now Playing** in HACS and restart Home Assistant.
-2. The **App** update entity then offers the new app version: press **Install** (TV on).
+2. The **App** update entity then offers the new app version: press **Install** with the TV's screen on.
+   From app 0.8.0 the app updates itself: the TV asks *Install?*; confirm it with the remote. This needs
+   no USB debugging. Without the app's self-update (before 0.8.0, or a screen that is off) it goes through
+   the Android Debug Bridge entity, if one is set.
 
-From a computer, run `./install.sh <webhook id>` again.
+From 0.7.x to 0.8.0, update once from a computer (with USB debugging on), since 0.7.x can't update itself
+and lacks the grant to: `./install.sh <webhook id>`. The same works for any version.
 
 ## Troubleshooting
 
@@ -115,7 +119,11 @@ From a computer, run `./install.sh <webhook id>` again.
   every 15 minutes while the screen is on). Its attributes say what's wrong; the ones only ADB can fix also
   show under Settings → Repairs. **Download diagnostics** on the TV's device gives the app's last 30 log
   lines, without USB debugging.
-- **"The TV must be on"**: installing needs the TV on and the Android Debug Bridge entity connected.
+- **"The TV must be on"**: installing through the Android Debug Bridge needs the TV on and its entity
+  connected.
+- **"The app can't update itself now"**: the TV's screen must be on, and the app must be 0.8.0 or later and
+  allowed to install apps, which `./install.sh` grants once. **"The install was cancelled on the TV"**:
+  press Install again and confirm on the TV.
 - **"Installed but has not reported"**: check the app's log from the cloned repo,
   `./tv 'timeout 45 logcat -v time -s NowPlaying:I'` (the TV's log only keeps seconds, so this watches it
   live). `no webhook id yet` means the id didn't arrive: install again. If Home Assistant isn't
@@ -169,8 +177,13 @@ From a computer, run `./install.sh <webhook id>` again.
   by both install paths.
 - Its settings (the webhook id, optionally Home Assistant's URL) arrive over ADB as a broadcast to
   `ConfigReceiver`, which only accepts senders holding DUMP: ADB's shell, not other apps.
-- The integration installs the app through the Android Debug Bridge integration's `adb_command` service.
-  Each release bundles the app with the integration, so they always match.
+- Each release bundles the app with the integration, so they always match. From 0.8.0 the app updates
+  itself: Home Assistant sends it the bundled app's SHA-256, the app downloads the app from its own webhook
+  (`?file=apk`), checks the hash, that it is this app and that it is newer, and hands it to Android's
+  package installer. Android 11 asks to confirm every install, and only installs an update signed with the
+  same key as the installed app. The app shows the prompt from the background because it may display over
+  other apps. Otherwise the integration installs it through the Android Debug Bridge integration's
+  `adb_command` service.
 
 ## Security
 
@@ -185,6 +198,11 @@ From a computer, run `./install.sh <webhook id>` again.
   app's private storage on the TV: they are never sent to Home Assistant or logged. The app reaches the
   API only at `127.0.0.1`, accepting the TV's self-signed certificate for that address alone. If the TV
   stops accepting the pairing, a repair asks you to pair again.
+- **Install unknown apps** lets the app install apps. It only installs its own update, when Home
+  Assistant asks, and the TV asks you to confirm each time. The app and its hash both come over Home
+  Assistant's plain HTTP on the LAN, so the hash only guards against a damaged download; what stops a
+  tampered app is Android refusing an update not signed with the installed app's key, and your confirming
+  it on screen.
 - **The webhook id** is the only thing that stands between the local network and setting what the TV
   reports, or taking the commands meant for it. Treat it like a password.
 

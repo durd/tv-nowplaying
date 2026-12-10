@@ -9,8 +9,8 @@ Two parts that ship together (see README.md for what they do and why):
 - `app/`: a headless Android TV app (plain Java, no Kotlin, no AndroidX) that reads media sessions and
   the HDMI input through `dumpsys` and posts changes to a Home Assistant webhook.
 - `custom_components/tv_nowplaying/`: a Home Assistant integration (config flow, `media_player` and
-  `update` platforms) that receives those reports and installs the app through the Android Debug Bridge
-  integration.
+  `update` platforms) that receives those reports and installs the app: by the app itself from 0.8.0, else
+  through the Android Debug Bridge integration.
 - `tools/tv.py`, `./tv`, `install.sh`: ADB over TCP from a computer, via Python `adb_shell` (never the
   `adb` binary: its own key makes the TV ask "Allow USB debugging?" again).
 
@@ -44,6 +44,10 @@ paired|pin|unpaired, error, done}`, `done` being the `id` of the last pair comma
 `media` commands go to that API as remote keys, else to Android's media sessions. The pairing's
 credentials stay in the app's own preferences: never in a report, a log line or diagnostics. The app's
 trust-all TLS is for that one `127.0.0.1` connection only, never a default.
+From 0.8.0, `{type: update, sha256, id}` has the app update itself: it downloads the bundled app with
+`GET /api/webhook/<id>?file=apk`, installs it only if it matches `sha256`, is this package and has a higher
+versionCode, and answers in the report's `update` (`{error, done}`); success shows as the new `version`.
+The app needs the `REQUEST_INSTALL_PACKAGES` appop for it, granted by both ADB install paths.
 Commands only go to the app while a request is open (or was a moment ago); else to the control entity.
 Keep the app's commands a fixed list, checked against what is on the TV: never run a string from Home
 Assistant. Change both sides together, and keep the integration tolerant of reports from older app versions.
