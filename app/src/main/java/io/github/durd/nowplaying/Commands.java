@@ -90,6 +90,11 @@ final class Commands implements Runnable {
                     listener.resend();
                     delay = 0;
                 }
+                if (commands.length() > 0 && !listener.getSystemService(PowerManager.class).isInteractive()) {
+                    // Sent while the screen was going off: not to be run on a TV in standby.
+                    Diag.w("screen off: dropped " + commands.length() + " command(s)");
+                    continue;
+                }
                 for (int i = 0; i < commands.length(); i++) run(commands.optJSONObject(i));
             } catch (InterruptedException e) {
                 return;

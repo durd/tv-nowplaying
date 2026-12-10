@@ -55,7 +55,8 @@ class TvData:
 
     def takes(self, kind: str) -> bool:
         """Whether the app does this kind of command and is waiting for one now."""
-        if kind not in (self.report.get("commands") or []):
+        # After "off" the app's last request may still be open, but a command must go to the control entity.
+        if kind not in (self.report.get("commands") or []) or self.report.get("state") == "off":
             return False
         return self.waiting > 0 or (self.last_wait is not None and dt_util.utcnow() - self.last_wait < LISTENING_GAP)
 
