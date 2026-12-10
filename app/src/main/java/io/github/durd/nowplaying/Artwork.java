@@ -41,6 +41,9 @@ final class Artwork {
     // encode or download it every 5 s. A link that failed is kept too (with null), so it isn't retried.
     private Object lastSource;
     private byte[] lastJpeg;
+    // What the last read found, logged only when it changes: why a title has artwork or not, per app.
+    private String lastFound;
+    private String found;
 
     Artwork(NotificationListenerService listener) {
         this.listener = listener;
@@ -53,20 +56,33 @@ final class Artwork {
      */
     byte[] read(String pkg, String description) {
         if (pkg == null || description == null) return null;
+        found = pkg + ":";
+        byte[] jpeg = find(pkg, description);
+        found += jpeg == null ? " no artwork" : " " + jpeg.length + " B JPEG";
+        if (!found.equals(lastFound)) Log.i(NowPlayingListener.TAG, "artwork " + found);
+        lastFound = found;
+        return jpeg;
+    }
+
+    private byte[] find(String pkg, String description) {
         MediaMetadata m = metadata(pkg, description);
         if (m == null) return null;
         for (String key : BITMAPS) {
             Bitmap b = m.getBitmap(key);
             if (b == null) continue;
+            found += " " + key.substring(key.lastIndexOf('.') + 1) + " " + b.getWidth() + "x" + b.getHeight() + ",";
             if (lastSource instanceof Bitmap && b.sameAs((Bitmap) lastSource)) return lastJpeg;
             return remember(b, jpeg(b));
         }
         for (String key : URIS) {
             String uri = m.getString(key);
             if (uri == null || uri.isEmpty()) continue;
+            // The scheme only: a link can carry tokens.
+            found += " " + key.substring(key.lastIndexOf('.') + 1) + " " + Uri.parse(uri).getScheme() + ",";
             if (uri.equals(lastSource)) return lastJpeg;
             return remember(uri, jpeg(load(uri)));
         }
+        found += " none in metadata,";
         return null;
     }
 
@@ -85,6 +101,7 @@ final class Artwork {
         } catch (RuntimeException e) {
             Log.w(NowPlayingListener.TAG, "active sessions: " + e);
         }
+        int active = controllers.size();
         try {
             StatusBarNotification[] posted = listener.getActiveNotifications();
             for (StatusBarNotification n : posted == null ? new StatusBarNotification[0] : posted) {
@@ -96,11 +113,26 @@ final class Artwork {
         } catch (RuntimeException e) {
             Log.w(NowPlayingListener.TAG, "notifications: " + e);
         }
-        for (MediaController c : controllers) {
+        int fromActive = 0;
+        int fromNotifications = 0;
+        List<String> unmatched = new ArrayList<>();
+        for (int i = 0; i < controllers.size(); i++) {
+            MediaController c = controllers.get(i);
             if (!pkg.equals(c.getPackageName())) continue;
+            if (i < active) fromActive++; else fromNotifications++;
             MediaMetadata m = c.getMetadata();
-            if (m != null && description.equals(m.getDescription().toString().trim())) return m;
+            if (m == null) continue;
+            String d = m.getDescription().toString().trim();
+            if (description.equals(d)) {
+                found += " session " + (i < active ? "active" : "from notification") + ",";
+                return m;
+            }
+            unmatched.add(d);
         }
+        found += " sessions " + fromActive + " active, " + fromNotifications + " from notifications";
+        // Both descriptions, to see why they differ (dumpsys prints a multi-line one over several lines).
+        if (!unmatched.isEmpty()) found += ", no match for \"" + description + "\" in " + unmatched;
+        found += ",";
         return null;
     }
 
