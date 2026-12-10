@@ -14,8 +14,9 @@ It has two parts:
   any change to a Home Assistant webhook.
 - **A Home Assistant integration** (`custom_components/tv_nowplaying/`) that receives those reports and
   makes one media player of them. Power, volume, inputs and play/pause go on to the TV's own integration
-  (Philips TV). Artwork comes from the Android Debug Bridge integration's screenshot or, while Plex
-  plays, the Plex client's poster. The integration also installs and updates the app on the TV.
+  (Philips TV). Artwork comes from the app, where the playing app gives its media session a picture;
+  else from the Android Debug Bridge integration's screenshot; and while Plex plays, from the Plex
+  client's poster. The integration also installs and updates the app on the TV.
 
 ## What it reports
 
@@ -29,7 +30,7 @@ It has two parts:
 | Standby | off | | |
 
 A set-top box on HDMI never tells the TV its channel, so an HDMI source is only ever `on`. Other apps
-work as far as they publish a media session; what they put in it varies.
+work as far as they publish a media session; what they put in it varies, artwork included.
 
 ## Setup
 
@@ -57,7 +58,8 @@ work as far as they publish a media session; what they put in it varies.
      and play/pause.
    - **Android Debug Bridge entity**: the TV's ADB entity. Needed for step 4. With it, the sources are
      the TV's HDMI ports (HDMI 1, HDMI 2, …), switched the way the TV's own source menu does it.
-   - **Artwork from** (optional): the same ADB entity, for screenshots as artwork.
+   - **Artwork from** (optional): the same ADB entity, for screenshots as artwork when the playing app
+     gives none of its own.
    - **Plex client on this TV** (optional): the Plex entity for the Plex app on this TV.
    - **Volume in steps only**: turn on for a sound bar on HDMI ARC. Its volume follows up/down steps
      reliably, but a level set from a slider lands a step or two off and then jumps back.
@@ -119,6 +121,9 @@ From a computer, run `./install.sh <webhook id>` again.
   CEC device's name comes from Android's TV input framework instead.
 - It checks every 5 s while the screen is on, and right after any audio player starts or stops, and sends
   only when the state, app or title changes or the position jumps. Screen off sends `off`.
+- Artwork comes from the playing session's `MediaController`, which notification access opens: through
+  `getActiveSessions`, or through the session token a media notification carries. The app matches it to
+  the session it reports, downloads a linked picture itself, and sends a JPEG of at most 512 px.
 - It finds Home Assistant over mDNS (`_home-assistant._tcp`) and posts to the address and port Home
   Assistant advertises, at `/api/webhook/<id>`. The webhook only accepts requests from the local network.
 - Its settings (the webhook id, optionally Home Assistant's URL) arrive over ADB as a broadcast to
@@ -131,8 +136,8 @@ From a computer, run `./install.sh <webhook id>` again.
 - **ADB stays on.** Anyone on your network whose key the TV has accepted gets a shell on it, including
   Home Assistant (through the Android Debug Bridge integration) and, with setup B, `tools/adbkey/` on your
   computer: keep that private (it is gitignored and only readable by you).
-- **DUMP** lets the app read Android's system diagnostics. It only ever sends the fields above, and only
-  to your Home Assistant.
+- **DUMP** lets the app read Android's system diagnostics. It only ever sends the fields above and the
+  artwork of what plays, and only to your Home Assistant.
 - **The webhook id** is the only thing that stands between the local network and setting what the TV
   reports. Treat it like a password.
 

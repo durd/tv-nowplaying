@@ -3,6 +3,7 @@ package io.github.durd.nowplaying;
 import android.content.Context;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import android.util.Base64;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -62,7 +63,8 @@ final class Webhook {
             }
             int code = c.getResponseCode();
             Log.i(NowPlayingListener.TAG, "sent " + r.state + " " + r.app + " \"" + r.title + "\" at "
-                    + r.positionMs + " ms -> " + code);
+                    + r.positionMs + " ms" + (r.artwork == null ? "" : ", artwork " + r.artwork.length + " B")
+                    + " -> " + code);
             // HA answers 200 for any webhook id, known or not, so this only proves HA is there.
             if (code == 200) return true;
         } catch (Exception e) {
@@ -98,6 +100,7 @@ final class Webhook {
         j.put("artist", r.artist == null ? JSONObject.NULL : r.artist);
         j.put("position", r.positionMs < 0 ? JSONObject.NULL : r.positionMs / 1000.0);
         j.put("position_updated_at", Instant.now().toString());
+        j.put("artwork", r.artwork == null ? JSONObject.NULL : Base64.encodeToString(r.artwork, Base64.NO_WRAP));
         JSONArray ports = new JSONArray();
         for (String[] input : inputs) {
             ports.put(new JSONObject().put("id", input[0]).put("name", input[1]));

@@ -41,6 +41,7 @@ final class Sessions {
         r.app = pick.pkg;
         r.title = pick.title;
         r.artist = pick.artist;
+        r.description = pick.description;
         if (pick.positionMs >= 0) {
             // The app last set its position at `updated` (elapsedRealtime); a playing one has moved on since,
             // at its speed (negative while rewinding).
@@ -95,7 +96,8 @@ final class Sessions {
                             Log.w(NowPlayingListener.TAG, "unparsed: " + line);
                         }
                     } else if (line.startsWith("metadata:") && line.contains("description=")) {
-                        cur.describe(line.substring(line.indexOf("description=") + "description=".length()));
+                        cur.description = line.substring(line.indexOf("description=") + "description=".length());
+                        cur.describe(cur.description);
                     }
                 }
             }
@@ -118,6 +120,7 @@ final class Sessions {
         long updated;
         String title;
         String artist;
+        String description;   // as dumpsys prints it: MediaDescription.toString()
 
         /**
          * "<title>, <subtitle>, <description>", with "null" for a missing part. Any of the three can contain
