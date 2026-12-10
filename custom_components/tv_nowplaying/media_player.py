@@ -227,12 +227,17 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
 
     @property
     def media_artist(self) -> str | None:
-        return None if self._plex_state() else self._report.get("artist")
+        # Plex's session subtitle is the show, not an artist: it goes in the series title instead.
+        if self._plex_state() or self._report.get("app") == PLEX_APP:
+            return None
+        return self._report.get("artist")
 
     @property
     def media_series_title(self) -> str | None:
-        plex = self._plex_state()
-        return plex.attributes.get(ATTR_MEDIA_SERIES_TITLE) if plex else None
+        if plex := self._plex_state():
+            return plex.attributes.get(ATTR_MEDIA_SERIES_TITLE)
+        # Without the Plex client entity: the subtitle of Plex's own session, the show for an episode.
+        return self._report.get("artist") if self._report.get("app") == PLEX_APP else None
 
     @property
     def media_season(self) -> str | None:
