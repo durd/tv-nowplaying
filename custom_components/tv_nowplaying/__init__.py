@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
@@ -27,7 +28,13 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.MEDIA_PLAYER, Platform.UPDATE]
 # twice that, and a bit, means it has stopped.
 NOT_REPORTING_AFTER = timedelta(minutes=35)
 # Problems the app reports that only ADB can fix: raised as repairs too.
-REPAIRS = {"dump"}
+REPAIRS = {"dump", "overlay"}
+# How long the app's request for commands is held open when there are none; it asks again at once.
+POLL_TIMEOUT = 25
+# The gap between one request for commands and the next, while the app still counts as listening.
+LISTENING_GAP = timedelta(seconds=5)
+# A command not picked up by then (the screen went off meanwhile) is dropped, not run later.
+COMMAND_EXPIRES = timedelta(seconds=10)
 
 type TvNowPlayingConfigEntry = ConfigEntry[TvData]
 
@@ -40,6 +47,40 @@ class TvData:
     report: dict[str, Any] = field(default_factory=dict)
     problems: dict[str, str] = field(default_factory=dict)
     log: list[str] = field(default_factory=list)
+    # Commands for the app (0.7.0 and later), picked up by its waiting request.
+    pending: list[tuple[datetime, dict[str, Any]]] = field(default_factory=list)
+    waiting: int = 0
+    last_wait: datetime | None = None
+    new_command: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def takes(self, kind: str) -> bool:
+        """Whether the app does this kind of command and is waiting for one now."""
+        if kind not in (self.report.get("commands") or []):
+            return False
+        return self.waiting > 0 or (self.last_wait is not None and dt_util.utcnow() - self.last_wait < LISTENING_GAP)
+
+    def send(self, command: dict[str, Any]) -> None:
+        self.pending.append((dt_util.utcnow(), command))
+        self.new_command.set()
+
+    async def wait_for_commands(self) -> list[dict[str, Any]]:
+        """The app's request for commands: answered as soon as there are some, else empty after a while."""
+        self.waiting += 1
+        try:
+            if not self.pending:
+                self.new_command.clear()
+                try:
+                    async with asyncio.timeout(POLL_TIMEOUT):
+                        await self.new_command.wait()
+                except TimeoutError:
+                    pass
+            fresh = dt_util.utcnow() - COMMAND_EXPIRES
+            commands = [command for at, command in self.pending if at >= fresh]
+            self.pending = []
+            return commands
+        finally:
+            self.waiting -= 1
+            self.last_wait = dt_util.utcnow()
 
     def not_reporting(self, hass: HomeAssistant, control_entity: str | None) -> bool:
         """Whether the TV is on but the app has sent nothing, not even its heartbeat, for a while.
@@ -78,6 +119,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TvNowPlayingConfigEntry)
         async_dispatcher_send(hass, problems_signal(entry.entry_id))
 
     async def handle(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response | None:
+        if request.method == "GET":
+            return web.json_response({"commands": await data.wait_for_commands()})
         try:
             report = await request.json()
         except ValueError:
@@ -97,7 +140,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TvNowPlayingConfigEntry)
 
     # The TV posts from the LAN; local_only keeps the webhook unreachable through Nabu Casa or a proxy.
     webhook.async_register(
-        hass, DOMAIN, entry.title, entry.data[CONF_WEBHOOK_ID], handle, local_only=True, allowed_methods=["POST"]
+        hass, DOMAIN, entry.title, entry.data[CONF_WEBHOOK_ID], handle, local_only=True, allowed_methods=["GET", "POST"]
     )
     entry.async_on_unload(async_track_time_interval(hass, update_problems, timedelta(minutes=1)))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

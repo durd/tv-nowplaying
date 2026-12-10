@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.DUMP" />
     <!-- To show an app's name (e.g. "SmartTube") instead of its package name. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Granted over ADB (appops): Android only lets a background app open a screen (an HDMI port, an app)
+         when it may display over other apps. It never draws anything over them. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 

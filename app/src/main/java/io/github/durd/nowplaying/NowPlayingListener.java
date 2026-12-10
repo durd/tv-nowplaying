@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.util.Log;
 
@@ -43,8 +44,10 @@ public class NowPlayingListener extends NotificationListenerService {
     // Written on the main thread, read on the poll thread.
     private volatile HandlerThread thread;
     private volatile Handler handler;
-    private Webhook webhook;
+    private volatile Webhook webhook;   // read by the command thread too
     private Artwork artwork;
+    private Commands commands;
+    private volatile String lastApp;    // the package last reported, for playback commands
     private Report last;
     private long lastSentAt;   // elapsedRealtime of the last send
 
@@ -58,6 +61,8 @@ public class NowPlayingListener extends NotificationListenerService {
                 // Granted over ADB, so only ADB brings it back; without it every dumpsys comes back empty.
                 Diag.problem("dump", checkSelfPermission(Manifest.permission.DUMP) == PackageManager.PERMISSION_GRANTED
                         ? null : "the DUMP permission is not granted: no sessions or HDMI sources can be read");
+                Diag.problem("overlay", Settings.canDrawOverlays(NowPlayingListener.this) ? null
+                        : "display over other apps isn't allowed: HDMI ports and apps can't be opened");
                 check(read());
                 handler.postDelayed(this, POLL_MS);
             } else {
@@ -70,6 +75,7 @@ public class NowPlayingListener extends NotificationListenerService {
         @Override
         public void onReceive(Context context, Intent intent) {
             handler.post(poll);
+            commands.wake();
         }
     };
 
@@ -103,6 +109,8 @@ public class NowPlayingListener extends NotificationListenerService {
         artwork = new Artwork(this);
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
+        commands = new Commands(this);
+        commands.start();
         registerReceiver(screen, f, null, handler);
         getSystemService(AudioManager.class).registerAudioPlaybackCallback(audio, handler);
         handler.post(poll);
@@ -113,6 +121,7 @@ public class NowPlayingListener extends NotificationListenerService {
         if (thread == null) return;
         Diag.i("listener disconnected");
         unregisterReceiver(screen);
+        commands.stop();
         getSystemService(AudioManager.class).unregisterAudioPlaybackCallback(audio);
         thread.quitSafely();
         thread = null;
@@ -128,7 +137,26 @@ public class NowPlayingListener extends NotificationListenerService {
             l.webhook = new Webhook(l);
             l.last = null;
             h.post(l.poll);
+            l.commands.wake();
         });
+    }
+
+    /** Sends the current report even if unchanged, e.g. to a Home Assistant that has just restarted. */
+    void resend() {
+        Handler h = handler;
+        if (h == null) return;
+        h.post(() -> {
+            last = null;
+            h.post(poll);
+        });
+    }
+
+    Webhook webhook() {
+        return webhook;
+    }
+
+    String lastApp() {
+        return lastApp;
     }
 
     @Override
@@ -166,6 +194,7 @@ public class NowPlayingListener extends NotificationListenerService {
         if (!webhook.connect() || !current()) return;
         if (webhook.send(now)) {
             last = now;
+            lastApp = now.app;
             lastSentAt = SystemClock.elapsedRealtime();
         }
     }

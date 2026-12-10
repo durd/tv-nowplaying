@@ -9,6 +9,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -30,7 +32,7 @@ final class Webhook {
     private static final long DISCOVER_S = 10;
 
     private final Context context;
-    private String base;   // e.g. http://192.0.2.10:8123, found again after a failed send
+    private volatile String base;   // e.g. http://192.0.2.10:8123, found again after a failed send
 
     Webhook(Context context) {
         this.context = context;
@@ -52,7 +54,8 @@ final class Webhook {
         if (base == null) return false;
         HttpURLConnection c = null;
         try {
-            byte[] body = json(r, version(), Hdmi.inputs(context)).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] body = json(context, r, version(), Hdmi.inputs(context)).toString()
+                    .getBytes(StandardCharsets.UTF_8);
             c = (HttpURLConnection) new URL(base + "/api/webhook/" + webhookId()).openConnection();
             c.setConnectTimeout(5000);
             c.setReadTimeout(5000);
@@ -79,6 +82,33 @@ final class Webhook {
         return false;
     }
 
+    /**
+     * Waits for Home Assistant's next commands: it answers as soon as one is queued, else after about 25 s
+     * with none. Blocks; call off the main thread. Null when Home Assistant isn't there or doesn't take
+     * commands (an integration before 0.7.0 answers a GET with an error).
+     */
+    JSONArray poll() {
+        if (!connect()) return null;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(base + "/api/webhook/" + webhookId()).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(40_000);
+            if (c.getResponseCode() != 200) return null;
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[4096];
+                for (int n; (n = in.read(buf)) > 0; ) body.write(buf, 0, n);
+            }
+            // An unknown webhook id also gets 200, with an empty body: not JSON, so null.
+            return new JSONObject(body.toString("UTF-8")).optJSONArray("commands");
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     private String webhookId() {
         return ConfigReceiver.prefs(context).getString(ConfigReceiver.WEBHOOK_ID, "");
     }
@@ -92,7 +122,7 @@ final class Webhook {
         }
     }
 
-    private static JSONObject json(NowPlayingListener.Report r, String version, List<String[]> inputs)
+    private static JSONObject json(Context context, NowPlayingListener.Report r, String version, List<String[]> inputs)
             throws JSONException {
         JSONObject j = new JSONObject();
         j.put("version", version == null ? JSONObject.NULL : version);
@@ -115,6 +145,12 @@ final class Webhook {
         }
         j.put("problems", problems);
         j.put("log", new JSONArray(Diag.lines()));
+        j.put("commands", new JSONArray(Commands.supported(context)));
+        JSONArray apps = new JSONArray();
+        for (Commands.App app : Commands.apps(context)) {
+            apps.put(new JSONObject().put("package", app.pkg).put("name", app.name));
+        }
+        j.put("apps", apps);
         return j;
     }
 

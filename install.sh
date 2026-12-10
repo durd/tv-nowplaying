@@ -53,7 +53,7 @@ echo "$OUT"
 [[ "$OUT" == *Success* ]] || exit 1
 
 # What an install doesn't carry over: DUMP, notification access (which also starts the app), the webhook id.
-tv "pm grant $PKG android.permission.DUMP; cmd notification allow_listener $LISTENER"
+tv "pm grant $PKG android.permission.DUMP; appops set $PKG SYSTEM_ALERT_WINDOW allow; cmd notification allow_listener $LISTENER"
 tv "am broadcast --include-stopped-packages -n $PKG/.ConfigReceiver --es webhook_id $ID" >/dev/null
 # A fresh install takes a moment to be bound.
 for _ in 1 2 3 4 5; do

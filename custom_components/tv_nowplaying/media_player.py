@@ -29,6 +29,7 @@ from homeassistant.components.media_player import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_ENTITY_PICTURE, ATTR_SUPPORTED_FEATURES, STATE_OFF
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -152,9 +153,21 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
     def extra_restore_state_data(self) -> ExtraStoredData:
         return RestoredExtraData({"inputs": self._inputs})
 
-    def _hdmi_sources(self) -> bool:
-        """Whether sources are the TV's HDMI ports, switched through ADB, rather than the control entity's."""
-        return bool(self._inputs and self._adb)
+    def _can(self, kind: str) -> bool:
+        """Whether the app does this kind of command (0.7.0 and later), listening or not."""
+        return kind in (self._report.get("commands") or [])
+
+    def _sources(self) -> dict[str, dict[str, Any]]:
+        """The TV's own sources, name -> command, instead of the control entity's: its HDMI ports (opened by
+        the app, else through ADB), then the apps on its home screen (opened by the app)."""
+        sources: dict[str, dict[str, Any]] = {}
+        if self._inputs and (self._can("input") or self._adb):
+            sources |= {name: {"type": "input", "id": input_id} for name, input_id in self._inputs.items()}
+        if self._can("launch"):
+            for app in self._report.get("apps") or []:
+                if isinstance(app, dict) and app.get("name") and app.get("package"):
+                    sources.setdefault(app["name"], {"type": "launch", "package": app["package"]})
+        return sources
 
     def _control_attr(self, name: str) -> Any:
         state = self._state_of(self._control)
@@ -253,12 +266,15 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
         # An HDMI source on screen is reported as "on" with its input as the title ("HDMI 1").
         if self._report.get("state") == "on":
             return self._report.get("title")
-        return None if self._hdmi_sources() else self._control_attr(ATTR_INPUT_SOURCE)
+        if not (sources := self._sources()):
+            return self._control_attr(ATTR_INPUT_SOURCE)
+        app = self._report.get("app")
+        return next((name for name, command in sources.items() if app and command.get("package") == app), None)
 
     @property
     def source_list(self) -> list[str] | None:
-        if self._hdmi_sources():
-            return list(self._inputs)
+        if sources := self._sources():
+            return list(sources)
         return self._control_attr(ATTR_INPUT_SOURCE_LIST)
 
     @property
@@ -272,8 +288,18 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
     @property
     def supported_features(self) -> MediaPlayerEntityFeature:
         features = MediaPlayerEntityFeature(self._control_attr(ATTR_SUPPORTED_FEATURES) or 0) & self._forwarded
-        if self._hdmi_sources():
+        if self._sources():
             features |= MediaPlayerEntityFeature.SELECT_SOURCE
+        if self._can("media"):
+            features |= (
+                MediaPlayerEntityFeature.PLAY
+                | MediaPlayerEntityFeature.PAUSE
+                | MediaPlayerEntityFeature.STOP
+                | MediaPlayerEntityFeature.NEXT_TRACK
+                | MediaPlayerEntityFeature.PREVIOUS_TRACK
+            )
+        if self._can("volume"):
+            features |= MediaPlayerEntityFeature.VOLUME_STEP | MediaPlayerEntityFeature.VOLUME_MUTE
         return features
 
     # Artwork -------------------------------------------------------------------------------------
@@ -299,50 +325,67 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
             return None, None
         return await entity.async_get_media_image()
 
-    # Commands, passed on to the control entity ---------------------------------------------------
+    # Commands: to the app while it listens (screen on, app 0.7.0 and later), else to the control entity -
 
     async def _forward(self, service: str, **data: Any) -> None:
         await self.hass.services.async_call(
             MEDIA_PLAYER_DOMAIN, service, {ATTR_ENTITY_ID: self._control, **data}, blocking=True, context=self._context
         )
 
+    async def _app_or_forward(self, command: dict[str, Any], service: str, **data: Any) -> None:
+        app = self._entry.runtime_data
+        if app.takes(command["type"]):
+            app.send(command)
+            return
+        await self._forward(service, **data)
+
     async def async_turn_on(self) -> None:
+        # The app can't turn the TV on, and with the screen off it isn't listening anyway.
         await self._forward("turn_on")
 
     async def async_turn_off(self) -> None:
         await self._forward("turn_off")
 
     async def async_volume_up(self) -> None:
-        await self._forward("volume_up")
+        await self._app_or_forward({"type": "volume", "action": "up"}, "volume_up")
 
     async def async_volume_down(self) -> None:
-        await self._forward("volume_down")
+        await self._app_or_forward({"type": "volume", "action": "down"}, "volume_down")
 
     async def async_set_volume_level(self, volume: float) -> None:
         await self._forward("volume_set", volume_level=volume)
 
     async def async_mute_volume(self, mute: bool) -> None:
-        await self._forward("volume_mute", is_volume_muted=mute)
+        await self._app_or_forward(
+            {"type": "volume", "action": "mute" if mute else "unmute"}, "volume_mute", is_volume_muted=mute
+        )
 
     async def async_media_play(self) -> None:
-        await self._forward("media_play")
+        await self._app_or_forward({"type": "media", "action": "play"}, "media_play")
 
     async def async_media_pause(self) -> None:
-        await self._forward("media_pause")
+        await self._app_or_forward({"type": "media", "action": "pause"}, "media_pause")
 
     async def async_media_stop(self) -> None:
-        await self._forward("media_stop")
+        await self._app_or_forward({"type": "media", "action": "stop"}, "media_stop")
 
     async def async_media_next_track(self) -> None:
-        await self._forward("media_next_track")
+        await self._app_or_forward({"type": "media", "action": "next"}, "media_next_track")
 
     async def async_media_previous_track(self) -> None:
-        await self._forward("media_previous_track")
+        await self._app_or_forward({"type": "media", "action": "previous"}, "media_previous_track")
 
     async def async_select_source(self, source: str) -> None:
-        if self._hdmi_sources() and (input_id := self._inputs.get(source)):
+        command = self._sources().get(source)
+        if command is None:
+            await self._forward("select_source", source=source)
+            return
+        if self._entry.runtime_data.takes(command["type"]):
+            self._entry.runtime_data.send(command)
+            return
+        if command["type"] == "input" and self._adb:
             # What the TV's own source menu does: view the input's passthrough channel, opened by the TV app.
-            uri = f"content://android.media.tv/passthrough/{quote(input_id, safe='')}"
+            uri = f"content://android.media.tv/passthrough/{quote(command['id'], safe='')}"
             await self.hass.services.async_call(
                 "androidtv", "adb_command",
                 {ATTR_ENTITY_ID: self._adb,
@@ -350,4 +393,7 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
                 blocking=True, context=self._context,
             )
             return
+        if command["type"] == "launch":
+            raise HomeAssistantError(f"{source} can only be opened while the TV's screen is on")
+        # An HDMI port with the app not listening: the control entity may know it by the same name.
         await self._forward("select_source", source=source)
