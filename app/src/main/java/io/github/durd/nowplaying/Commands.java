@@ -33,19 +33,21 @@ final class Commands implements Runnable {
      * needs the display-over-other-apps grant: without it Home Assistant uses the TV's own integration.
      */
     static List<String> supported(Context context) {
-        List<String> kinds = new ArrayList<>(Arrays.asList("media", "volume"));
+        List<String> kinds = new ArrayList<>(Arrays.asList("media", "volume", "pair"));
         if (Settings.canDrawOverlays(context)) kinds.addAll(Arrays.asList("input", "launch"));
         return kinds;
     }
     private static final long MAX_BACKOFF_MS = 60_000;
 
     private final NowPlayingListener listener;
+    private final Remote remote;
     private final Object wake = new Object();
     private volatile boolean running = true;
     private final Thread thread = new Thread(this, "nowplaying-commands");
 
     Commands(NowPlayingListener listener) {
         this.listener = listener;
+        this.remote = new Remote(listener);
     }
 
     void start() {
@@ -122,6 +124,7 @@ final class Commands implements Runnable {
             case "launch": launch(command.optString("package")); break;
             case "media": media(command.optString("action")); break;
             case "volume": volume(command.optString("action")); break;
+            case "pair": pair(command); break;
             default: Diag.w("unknown command " + type);
         }
     }
@@ -163,8 +166,32 @@ final class Commands implements Runnable {
         }
     }
 
-    /** To the reported app's own session where it is active, else as a media key to whatever plays. */
+    /** Pairing with the TV's own API: "start" makes the TV show a PIN, "grant" comes with it. */
+    private void pair(JSONObject command) {
+        if ("start".equals(command.optString("action"))) remote.start();
+        else if ("grant".equals(command.optString("action"))) remote.grant(command.optString("pin"));
+        else Diag.w("unknown pair action");
+        // Home Assistant's pairing form waits for a report that says this command was handled.
+        Remote.done(command.optLong("id", -1));
+        listener.resend();
+    }
+
+    /**
+     * As the remote's key through the TV's own API once paired: it reaches every app. Else to the reported
+     * app's own session where it is active, else as a media key to whatever plays; some apps (SVT Play,
+     * Plex) ignore both.
+     */
     private void media(String action) {
+        String remoteKey;
+        switch (action) {
+            case "play": remoteKey = "Play"; break;
+            case "pause": remoteKey = "Pause"; break;
+            case "stop": remoteKey = "Stop"; break;
+            case "next": remoteKey = "Next"; break;
+            case "previous": remoteKey = "Previous"; break;
+            default: Diag.w("unknown media action " + action); return;
+        }
+        if (remote.key(remoteKey)) return;
         MediaController c = controller(listener.lastApp());
         if (c != null) {
             MediaController.TransportControls t = c.getTransportControls();

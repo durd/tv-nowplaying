@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -9,7 +10,7 @@ import voluptuous as vol
 from homeassistant.components import webhook
 from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER_DOMAIN
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
-from homeassistant.const import CONF_NAME, CONF_WEBHOOK_ID
+from homeassistant.const import CONF_NAME, CONF_PIN, CONF_WEBHOOK_ID
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import BooleanSelector, EntitySelector, EntitySelectorConfig
@@ -23,6 +24,7 @@ from .const import (
     DOMAIN,
 )
 
+PIN = re.compile(r"\d{4,8}")
 MEDIA_PLAYER = EntitySelector(EntitySelectorConfig(domain=MEDIA_PLAYER_DOMAIN))
 
 
@@ -82,13 +84,65 @@ class TvNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class TvNowPlayingOptionsFlow(OptionsFlowWithReload):
-    """Change the entities; the webhook id is shown for reference (it is what the app is built with)."""
+    """Change the entities, or pair the app with the TV's own API for playback keys."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["entities", "pair"])
+
+    async def async_step_entities(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The webhook id is shown for reference: it is what the app is set up with."""
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         return self.async_show_form(
-            step_id="init",
+            step_id="entities",
             data_schema=vol.Schema(_entities_schema(self.hass, dict(self.config_entry.options))),
             description_placeholders={"webhook_id": self.config_entry.data[CONF_WEBHOOK_ID]},
+        )
+
+    async def async_step_pair(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The app asks the TV to pair, and the TV shows a PIN."""
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            data = self.config_entry.runtime_data
+            if not data.takes("pair"):
+                errors["base"] = "not_listening"
+            elif (remote := await data.pair({"type": "pair", "action": "start"})) is None:
+                errors["base"] = "no_answer"
+            elif remote.get("state") != "pin":
+                errors["base"] = "pair_failed"
+                placeholders["error"] = str(remote.get("error") or "")
+            else:
+                return await self.async_step_pin()
+        return self.async_show_form(
+            step_id="pair", data_schema=vol.Schema({}), errors=errors, description_placeholders=placeholders
+        )
+
+    async def async_step_pin(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The PIN the TV shows, passed to the app; it keeps the credentials, Home Assistant never sees them."""
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            pin = str(user_input[CONF_PIN]).strip()
+            data = self.config_entry.runtime_data
+            if not PIN.fullmatch(pin):
+                errors[CONF_PIN] = "invalid_pin"
+            elif (remote := await data.pair({"type": "pair", "action": "grant", "pin": pin})) is None:
+                errors["base"] = "no_answer"
+            elif remote.get("state") == "paired":
+                # Nothing in the options changes, so no reload: the app's open request isn't cut.
+                return self.async_abort(reason="paired")
+            else:
+                # A refused PIN ends the TV's pairing: it starts again from the first step.
+                return self.async_show_form(
+                    step_id="pair",
+                    data_schema=vol.Schema({}),
+                    errors={"base": "pair_failed"},
+                    description_placeholders={"error": str(remote.get("error") or "")},
+                )
+        return self.async_show_form(
+            step_id="pin",
+            data_schema=vol.Schema({vol.Required(CONF_PIN): str}),
+            errors=errors,
+            description_placeholders=placeholders,
         )

@@ -146,6 +146,9 @@ final class Webhook {
         j.put("problems", problems);
         j.put("log", new JSONArray(Diag.lines()));
         j.put("commands", new JSONArray(Commands.supported(context)));
+        j.put("remote", new JSONObject().put("state", new Remote(context).state())
+                .put("error", Remote.error() == null ? JSONObject.NULL : Remote.error())
+                .put("done", Remote.done()));
         JSONArray apps = new JSONArray();
         for (Commands.App app : Commands.apps(context)) {
             apps.put(new JSONObject().put("package", app.pkg).put("name", app.name));

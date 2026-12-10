@@ -30,6 +30,13 @@
     "step": {
       "init": {
         "title": "TV Now Playing",
+        "menu_options": {
+          "entities": "Entities",
+          "pair": "Pair with the TV for playback keys"
+        }
+      },
+      "entities": {
+        "title": "TV Now Playing",
         "description": "Webhook id: {webhook_id}",
         "data": {
           "control_entity": "TV media player to control",
@@ -41,7 +48,27 @@
         "data_description": {
           "volume_steps_only": "Show volume up/down instead of a slider. For a sound bar on HDMI ARC, where a slider lands off and jumps back."
         }
+      },
+      "pair": {
+        "title": "Pair with the TV",
+        "description": "Play, pause and stop then go through the TV's own API as remote-control keys, which reach every app: some apps (SVT Play, Plex) ignore them otherwise. The TV's screen must be on. Submit, and the TV shows a PIN."
+      },
+      "pin": {
+        "title": "PIN",
+        "description": "Type the PIN the TV shows. The app on the TV keeps the pairing itself; Home Assistant never sees it.",
+        "data": {
+          "pin": "PIN"
+        }
       }
+    },
+    "error": {
+      "not_listening": "The app isn't listening: the TV's screen must be on, with app 0.7.0 or later.",
+      "no_answer": "The app didn't answer in time. Try again.",
+      "pair_failed": "Pairing failed: {error}",
+      "invalid_pin": "The PIN is 4 to 8 digits."
+    },
+    "abort": {
+      "paired": "Paired. Play, pause and stop now go to the TV as remote-control keys."
     }
   },
   "entity": {
@@ -68,6 +95,10 @@
     "overlay": {
       "title": "{name}: the app can't open HDMI ports or apps",
       "description": "Android only lets the app on {name} open an HDMI port or an app when it may display over other apps, which is granted over ADB. Until then those go to the TV's own integration. Turn on USB debugging on the TV, run `./install.sh` from the tv-nowplaying repository (it grants it), then turn USB debugging off."
+    },
+    "remote": {
+      "title": "{name}: the TV no longer accepts the app's pairing",
+      "description": "The app on {name} sends play, pause and stop through the TV's own API, which now refuses its pairing (the TV may have been reset). Until it is paired again, those go through Android, which some apps ignore. Pair again from the integration's options: Pair with the TV for playback keys."
     }
   }
 }

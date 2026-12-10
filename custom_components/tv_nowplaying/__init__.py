@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
+import secrets
 from typing import Any
 
 from aiohttp import web
@@ -28,13 +29,15 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.MEDIA_PLAYER, Platform.UPDATE]
 # twice that, and a bit, means it has stopped.
 NOT_REPORTING_AFTER = timedelta(minutes=35)
 # Problems the app reports that only ADB can fix: raised as repairs too.
-REPAIRS = {"dump", "overlay"}
+REPAIRS = {"dump", "overlay", "remote"}
 # How long the app's request for commands is held open when there are none; it asks again at once.
 POLL_TIMEOUT = 25
 # The gap between one request for commands and the next, while the app still counts as listening.
 LISTENING_GAP = timedelta(seconds=5)
 # A command not picked up by then (the screen went off meanwhile) is dropped, not run later.
 COMMAND_EXPIRES = timedelta(seconds=10)
+# How long a step of pairing with the TV's own API waits for the app's answer.
+PAIR_TIMEOUT = 20
 
 type TvNowPlayingConfigEntry = ConfigEntry[TvData]
 
@@ -52,6 +55,7 @@ class TvData:
     waiting: int = 0
     last_wait: datetime | None = None
     new_command: asyncio.Event = field(default_factory=asyncio.Event)
+    reported: asyncio.Event = field(default_factory=asyncio.Event)
 
     def takes(self, kind: str) -> bool:
         """Whether the app does this kind of command and is waiting for one now."""
@@ -63,6 +67,19 @@ class TvData:
     def send(self, command: dict[str, Any]) -> None:
         self.pending.append((dt_util.utcnow(), command))
         self.new_command.set()
+
+    async def pair(self, command: dict[str, Any]) -> dict[str, Any] | None:
+        """Sends a pairing command and returns the app's `remote` once a report says it handled it."""
+        command = command | {"id": secrets.randbelow(2**31)}
+        self.send(command)
+        try:
+            async with asyncio.timeout(PAIR_TIMEOUT):
+                while (remote := self.report.get("remote") or {}).get("done") != command["id"]:
+                    self.reported.clear()
+                    await self.reported.wait()
+        except TimeoutError:
+            return None
+        return remote
 
     async def wait_for_commands(self) -> list[dict[str, Any]]:
         """The app's request for commands: answered as soon as there are some, else empty after a while."""
@@ -135,6 +152,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TvNowPlayingConfigEntry)
         data.problems = _problems(report.get("problems"))
         if isinstance(log := report.get("log"), list):
             data.log = [str(line) for line in log]
+        data.reported.set()
         async_dispatcher_send(hass, signal(entry.entry_id), report)
         update_problems()
         return None
