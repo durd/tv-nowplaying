@@ -35,6 +35,8 @@ final class Commands implements Runnable {
     static List<String> supported(Context context) {
         List<String> kinds = new ArrayList<>(Arrays.asList("media", "volume", "pair"));
         if (Settings.canDrawOverlays(context)) kinds.addAll(Arrays.asList("input", "launch"));
+        // The install prompt is a screen too: shown from the background only with the overlay grant.
+        if (Settings.canDrawOverlays(context) && Updater.allowed(context)) kinds.add("update");
         return kinds;
     }
     private static final long MAX_BACKOFF_MS = 60_000;
@@ -125,6 +127,10 @@ final class Commands implements Runnable {
             case "media": media(command.optString("action")); break;
             case "volume": volume(command.optString("action")); break;
             case "pair": pair(command); break;
+            case "update":
+                Updater.update(listener, command.optString("sha256"), command.optLong("id", -1));
+                listener.resend();
+                break;
             default: Diag.w("unknown command " + type);
         }
     }

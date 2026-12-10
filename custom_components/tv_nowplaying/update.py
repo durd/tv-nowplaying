@@ -1,4 +1,5 @@
-"""Installs the app bundled with this integration on the TV, through the Android Debug Bridge integration."""
+"""Installs the app bundled with this integration on the TV: by the app itself (from 0.8.0, the TV asks to
+confirm), else through the Android Debug Bridge integration."""
 
 from __future__ import annotations
 
@@ -6,7 +7,6 @@ import asyncio
 import base64
 import hashlib
 import logging
-from pathlib import Path
 from typing import Any
 
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
@@ -20,12 +20,10 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.loader import async_get_integration
 
-from .const import APP_LISTENER, APP_PACKAGE, CONF_ADB_ENTITY, DOMAIN, signal
+from .const import APK, APP_LISTENER, APP_PACKAGE, CONF_ADB_ENTITY, DOMAIN, signal
 
 _LOGGER = logging.getLogger(__name__)
 
-# Bundled into the release zip by CI, next to this file (never committed).
-APK = Path(__file__).parent / "app" / "tv-nowplaying.apk"
 REMOTE = "/data/local/tmp/tv-nowplaying.apk"
 # Raw bytes per ADB shell command, as in tools/tv.py: some TVs' adbd corrupt larger transfers.
 CHUNK = 48 * 1024
@@ -36,9 +34,8 @@ UNKNOWN = "not reported"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    if entry.options.get(CONF_ADB_ENTITY):
-        version = (await async_get_integration(hass, DOMAIN)).version
-        async_add_entities([TvAppUpdate(entry, str(version))])
+    version = (await async_get_integration(hass, DOMAIN)).version
+    async_add_entities([TvAppUpdate(entry, str(version))])
 
 
 class TvAppUpdate(UpdateEntity, RestoreEntity):
@@ -51,7 +48,7 @@ class TvAppUpdate(UpdateEntity, RestoreEntity):
 
     def __init__(self, entry: ConfigEntry, bundled: str) -> None:
         self._entry = entry
-        self._adb: str = entry.options[CONF_ADB_ENTITY]
+        self._adb: str | None = entry.options.get(CONF_ADB_ENTITY)
         self._attr_unique_id = f"{entry.entry_id}_app"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
         self._attr_latest_version = bundled
@@ -72,6 +69,13 @@ class TvAppUpdate(UpdateEntity, RestoreEntity):
         if version == self._attr_latest_version:
             self._reported.set()
 
+    async def _install_by_app(self) -> None:
+        """The app downloads this integration's app from its webhook and installs it; the TV asks to confirm."""
+        apk = await self.hass.async_add_executor_job(APK.read_bytes)
+        error = await self._entry.runtime_data.update(hashlib.sha256(apk).hexdigest(), self._attr_latest_version)
+        if error:
+            raise HomeAssistantError(f"Updating the app failed: {error}")
+
     async def _shell(self, command: str) -> str:
         """Run a shell command on the TV through the ADB integration; its output, or '' for none."""
         response = await self.hass.services.async_call(
@@ -83,6 +87,15 @@ class TvAppUpdate(UpdateEntity, RestoreEntity):
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         if not APK.exists():
             raise HomeAssistantError("This copy of the integration has no app bundled; install a release through HACS")
+        data = self._entry.runtime_data
+        if data.takes("update"):
+            await self._install_by_app()
+            return
+        if not self._adb:
+            raise HomeAssistantError(
+                "The app can't update itself now: the TV's screen must be on, with app 0.8.0 or later that may"
+                " install apps (install.sh grants it once). Or set an Android Debug Bridge entity"
+            )
         adb = self.hass.states.get(self._adb)
         if adb is None or adb.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, STATE_OFF):
             raise HomeAssistantError(f"The TV must be on, and {self._adb} connected, to install the app")
@@ -112,7 +125,7 @@ class TvAppUpdate(UpdateEntity, RestoreEntity):
         self._reported.clear()
         await self._shell(
             f"pm grant {APP_PACKAGE} android.permission.DUMP; appops set {APP_PACKAGE} SYSTEM_ALERT_WINDOW allow;"
-            f" cmd notification allow_listener {APP_LISTENER}"
+            f" appops set {APP_PACKAGE} REQUEST_INSTALL_PACKAGES allow; cmd notification allow_listener {APP_LISTENER}"
         )
         await self._shell(
             f"am broadcast --include-stopped-packages -n {APP_PACKAGE}/.ConfigReceiver"

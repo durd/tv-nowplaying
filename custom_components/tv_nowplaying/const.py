@@ -1,5 +1,7 @@
 """Constants for TV Now Playing."""
 
+from pathlib import Path
+
 DOMAIN = "tv_nowplaying"
 
 # Entity that carries out commands: power, volume, inputs, play/pause (the TV's own integration).
@@ -18,6 +20,8 @@ CONF_VOLUME_STEPS_ONLY = "volume_steps_only"
 PLEX_APP = "com.plexapp.android"
 APP_PACKAGE = "io.github.durd.nowplaying"
 APP_LISTENER = f"{APP_PACKAGE}/{APP_PACKAGE}.NowPlayingListener"
+# The app bundled into the release zip by CI, next to this integration (never committed).
+APK = Path(__file__).parent / "app" / "tv-nowplaying.apk"
 
 
 def signal(entry_id: str) -> str:

@@ -109,6 +109,34 @@ final class Webhook {
         }
     }
 
+    /** Downloads the app Home Assistant bundles, from the same webhook, into `to`. Blocks. */
+    boolean download(java.io.File to) {
+        if (!connect()) return false;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(base + "/api/webhook/" + webhookId() + "?file=apk").openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(30_000);
+            if (c.getResponseCode() != 200) return false;
+            try (InputStream in = c.getInputStream(); OutputStream out = new java.io.FileOutputStream(to)) {
+                byte[] buf = new byte[64 * 1024];
+                long total = 0;
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    total += n;
+                    if (total > 64L * 1024 * 1024) return false;   // far beyond any build of this app
+                    out.write(buf, 0, n);
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            // Not the exception's text: it can hold the request URL, and with it the webhook id.
+            Diag.w("downloading the app failed: " + e.getClass().getSimpleName());
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     private String webhookId() {
         return ConfigReceiver.prefs(context).getString(ConfigReceiver.WEBHOOK_ID, "");
     }
@@ -149,6 +177,9 @@ final class Webhook {
         j.put("remote", new JSONObject().put("state", new Remote(context).state())
                 .put("error", Remote.error() == null ? JSONObject.NULL : Remote.error())
                 .put("done", Remote.done()));
+        j.put("update", new JSONObject()
+                .put("error", Updater.error() == null ? JSONObject.NULL : Updater.error())
+                .put("done", Updater.done()));
         JSONArray apps = new JSONArray();
         for (Commands.App app : Commands.apps(context)) {
             apps.put(new JSONObject().put("package", app.pkg).put("name", app.name));
