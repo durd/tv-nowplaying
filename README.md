@@ -125,6 +125,8 @@ From a computer, run `./install.sh <webhook id>` again.
   ```
 - **A build of your own and a release**: they are signed with different keys, so the TV won't update one
   with the other. Both install paths replace the app when that happens and set it up again.
+- **Pause stops working in SVT Play or Plex**: the app has lost its pairing with the TV, e.g. after it was
+  replaced as above, which clears it. Pair again (step 5 of setup A).
 - **No artwork with Netflix**: Netflix blocks screenshots.
 - **The App entity says "not reported"**: the app hasn't reported its version yet (or is an older build
   that didn't); press Install.
