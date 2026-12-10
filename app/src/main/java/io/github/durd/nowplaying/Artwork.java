@@ -124,6 +124,7 @@ final class Artwork {
             String d = m.getDescription().toString().trim();
             if (description.equals(d)) {
                 found += " session " + (i < active ? "active" : "from notification") + ",";
+                logText(pkg, m);
                 return m;
             }
             unmatched.add(d);
@@ -133,6 +134,22 @@ final class Artwork {
         if (!unmatched.isEmpty()) found += ", no match for \"" + description + "\" in " + unmatched;
         found += ",";
         return null;
+    }
+
+    // What an app puts in its session besides the description (e.g. a show's name), logged when it changes:
+    // to see what more could be reported. Links are left out.
+    private String lastText;
+
+    private void logText(String pkg, MediaMetadata m) {
+        StringBuilder text = new StringBuilder();
+        for (String key : new java.util.TreeSet<>(m.keySet())) {
+            if (key.endsWith("_URI") || key.endsWith("URI")) continue;
+            CharSequence value = m.getText(key);
+            if (value != null) text.append(" ").append(key.substring(key.lastIndexOf('.') + 1)).append("=").append(value);
+        }
+        String line = "metadata " + pkg + ":" + text;
+        if (!line.equals(lastText)) Diag.i(line);
+        lastText = line;
     }
 
     /** The image a link points at, or null. http(s) is downloaded; content: and others go to the resolver. */

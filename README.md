@@ -11,10 +11,12 @@ Android TVs, but nothing else has been tested. Issues and pull requests are welc
 It has two parts:
 
 - **An app on the TV** (`app/`), with no UI, that reads the TV's media sessions and HDMI input and posts
-  any change to a Home Assistant webhook.
+  any change to a Home Assistant webhook. While the screen is on it also takes commands from Home
+  Assistant: switch HDMI ports, open apps, play/pause/stop/next/previous, volume steps and mute.
 - **A Home Assistant integration** (`custom_components/tv_nowplaying/`) that receives those reports and
-  makes one media player of them. Power, volume, inputs and play/pause go on to the TV's own integration
-  (Philips TV). Artwork comes from the app, where the playing app gives its media session a picture;
+  makes one media player of them. Its sources are the TV's HDMI ports and the apps on its home screen.
+  Commands go to the app while it listens; power, a volume level, and everything while the screen is
+  off go on to the TV's own integration (Philips TV). Artwork comes from the app, where the playing app gives its media session a picture;
   else from the Android Debug Bridge integration's screenshot; and while Plex plays, from the Plex
   client's poster. The integration also installs and updates the app on the TV.
 
@@ -62,8 +64,8 @@ app can still read the title and channel but not the artwork.
    - **Webhook id**: leave the random one.
    - **TV media player to control**: the Philips TV entity. The ADB entity works too, for power, volume
      and play/pause.
-   - **Android Debug Bridge entity**: the TV's ADB entity. Needed for step 4. With it, the sources are
-     the TV's HDMI ports (HDMI 1, HDMI 2, …), switched the way the TV's own source menu does it.
+   - **Android Debug Bridge entity**: the TV's ADB entity. Needed for step 4. Before app 0.7.0, it is
+     what switches the TV's HDMI ports (HDMI 1, HDMI 2, …); from 0.7.0 the app does that itself.
    - **Artwork from** (optional): the same ADB entity, for screenshots as artwork when the playing app
      gives none of its own.
    - **Plex client on this TV** (optional): the Plex entity for the Plex app on this TV.
@@ -71,6 +73,10 @@ app can still read the title and channel but not the artwork.
      reliably, but a level set from a slider lands a step or two off and then jumps back.
 4. **Turn the TV on**, open the new device's **App** update entity and press **Install**. It takes about
    15 seconds and finishes when the app's first report arrives.
+5. **Pair the app with the TV for playback keys** (app 0.7.0 and later, optional but recommended): TV Now
+   Playing → **Configure** → *Pair with the TV for playback keys* → **Submit**. The TV shows a PIN: type
+   it into the next form. Play, pause and stop then reach every app the way the remote's keys do. Without
+   pairing they go through Android's media sessions, which SVT Play and Plex ignore.
 
 That's it: the media player shows what the TV is playing within a few seconds of any change.
 
@@ -89,6 +95,7 @@ Instead of step 4 above, for example without the Android Debug Bridge integratio
    webhook id. The TV is found over mDNS; with more than one TV, or to use a host name, set `TV_HOST` (or
    `tv.host=` in `local.properties`).
 3. The first time, the TV asks *Allow USB debugging?* for this computer: tick *Always allow* and accept.
+4. Pair the app for playback keys as in step 5 of A.
 
 `./install.sh <webhook id> --build` builds the app instead (needs JDK 17 and the Android SDK; by default
 Homebrew's `openjdk@17` and `android-commandlinetools`, else set `JAVA_HOME` and `ANDROID_HOME`).
@@ -118,6 +125,8 @@ From a computer, run `./install.sh <webhook id>` again.
   ```
 - **A build of your own and a release**: they are signed with different keys, so the TV won't update one
   with the other. Both install paths replace the app when that happens and set it up again.
+- **Pause stops working in SVT Play or Plex**: the app has lost its pairing with the TV, e.g. after it was
+  replaced as above, which clears it. Pair again (step 5 of setup A).
 - **No artwork with Netflix**: Netflix blocks screenshots.
 - **The App entity says "not reported"**: the app hasn't reported its version yet (or is an older build
   that didn't); press Install.
@@ -139,6 +148,22 @@ From a computer, run `./install.sh <webhook id>` again.
   the session it reports, downloads a linked picture itself, and sends a JPEG of at most 512 px.
 - It finds Home Assistant over mDNS (`_home-assistant._tcp`) and posts to the address and port Home
   Assistant advertises, at `/api/webhook/<id>`. The webhook only accepts requests from the local network.
+- For commands, the app keeps a GET request open to the same webhook while the screen is on. Home
+  Assistant answers it the moment a command is queued, or after 25 s with none, and the app asks again:
+  commands arrive at once, and nothing listens on the TV. The app runs only its fixed commands, with
+  ports and apps checked against what is on the TV. HDMI ports open the way the TV's own source menu
+  does; volume goes through Android, which passes it on to a sound bar on ARC.
+- Playback goes as the remote's keys (Play, Pause, Stop, Next, Previous) through the TV's own API, the one
+  the Philips TV integration uses (JointSpace), called on the TV itself at `127.0.0.1:1926`. Apps take
+  these as they take the remote's keys, so Stop does whatever the app does with the remote's stop key.
+  Unpaired, or if a key fails, playback goes to the playing app's media session (or as a media key),
+  which only some apps obey (SmartTube does; SVT Play and Plex don't).
+- Pairing with that API is Philips' own: the app asks to pair, the TV shows a PIN, Home Assistant passes
+  the PIN to the app as a command, and the app signs it with Philips' shared key (a public constant,
+  published in open-source clients). The credentials it gets back stay in the app.
+- Android only lets a background app open a screen (a port, an app) if it may display over other apps.
+  The app never draws anything; the grant (`appops set … SYSTEM_ALERT_WINDOW allow`) is given over ADB
+  by both install paths.
 - Its settings (the webhook id, optionally Home Assistant's URL) arrive over ADB as a broadcast to
   `ConfigReceiver`, which only accepts senders holding DUMP: ADB's shell, not other apps.
 - The integration installs the app through the Android Debug Bridge integration's `adb_command` service.
@@ -149,10 +174,16 @@ From a computer, run `./install.sh <webhook id>` again.
 - **ADB stays on.** Anyone on your network whose key the TV has accepted gets a shell on it, including
   Home Assistant (through the Android Debug Bridge integration) and, with setup B, `tools/adbkey/` on your
   computer: keep that private (it is gitignored and only readable by you).
+- **Display over other apps** lets the app open HDMI ports and apps from the background; it opens only
+  those, when Home Assistant asks.
 - **DUMP** lets the app read Android's system diagnostics. It only ever sends the fields above and the
   artwork of what plays, and only to your Home Assistant.
+- **The pairing with the TV's API** lets the app send remote-control keys. Its credentials stay in the
+  app's private storage on the TV: they are never sent to Home Assistant or logged. The app reaches the
+  API only at `127.0.0.1`, accepting the TV's self-signed certificate for that address alone. If the TV
+  stops accepting the pairing, a repair asks you to pair again.
 - **The webhook id** is the only thing that stands between the local network and setting what the TV
-  reports. Treat it like a password.
+  reports, or taking the commands meant for it. Treat it like a password.
 
 ## Remove
 

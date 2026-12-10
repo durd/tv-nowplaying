@@ -107,9 +107,13 @@ class TvAppUpdate(UpdateEntity, RestoreEntity):
         if "Success" not in installed:
             raise HomeAssistantError(f"Installing the app failed: {installed or 'no answer from the TV'}")
 
-        # What an install doesn't carry over: DUMP, notification access (which also starts it), the webhook id.
+        # What an install doesn't carry over: DUMP, displaying over other apps (to open HDMI ports and apps),
+        # notification access (which also starts it), the webhook id.
         self._reported.clear()
-        await self._shell(f"pm grant {APP_PACKAGE} android.permission.DUMP; cmd notification allow_listener {APP_LISTENER}")
+        await self._shell(
+            f"pm grant {APP_PACKAGE} android.permission.DUMP; appops set {APP_PACKAGE} SYSTEM_ALERT_WINDOW allow;"
+            f" cmd notification allow_listener {APP_LISTENER}"
+        )
         await self._shell(
             f"am broadcast --include-stopped-packages -n {APP_PACKAGE}/.ConfigReceiver"
             f" --es webhook_id {self._entry.data[CONF_WEBHOOK_ID]}"

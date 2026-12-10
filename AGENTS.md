@@ -31,7 +31,22 @@ JPEG of at most 512 px, from 0.6.0; never logged or stored in state attributes),
 (the app's last 30 info and warning lines, which include titles: diagnostics only, never logged or put in
 state attributes). From 0.7.0 the app also re-sends an unchanged report every 15 minutes while the screen is
 on, so the integration can tell a quiet app from a stopped one. Fields
-may be null. Change both sides together, and keep the integration tolerant of reports from older app versions.
+may be null.
+
+From 0.7.0, reports also carry `commands` (the kinds the app takes: `media`, `volume`, and `input` and
+`launch` once it may display over other apps) and `apps` (`{package, name}` on the home screen). While
+the screen is on, the app GETs the same webhook; the integration holds the request up to 25 s and
+answers `{"commands": [...]}` as soon as one is queued: `{type: input, id}`, `{type: launch, package}`,
+`{type: media, action: play|pause|stop|next|previous}`, `{type: volume, action: up|down|mute|unmute}`.
+Also `{type: pair, action: start|grant, pin, id}`: pairing with the TV's own API (Philips JointSpace, at
+`127.0.0.1:1926` on the TV), whose outcome comes back in the next report's `remote` (`{state:
+paired|pin|unpaired, error, done}`, `done` being the `id` of the last pair command handled). Once paired,
+`media` commands go to that API as remote keys, else to Android's media sessions. The pairing's
+credentials stay in the app's own preferences: never in a report, a log line or diagnostics. The app's
+trust-all TLS is for that one `127.0.0.1` connection only, never a default.
+Commands only go to the app while a request is open (or was a moment ago); else to the control entity.
+Keep the app's commands a fixed list, checked against what is on the TV: never run a string from Home
+Assistant. Change both sides together, and keep the integration tolerant of reports from older app versions.
 
 The app's settings arrive as a broadcast to `ConfigReceiver` (`--es webhook_id`, `--es ha_url`), guarded by
 `android.permission.DUMP` so only ADB's shell can send it. Never log the webhook id.
