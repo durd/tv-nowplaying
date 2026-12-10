@@ -31,8 +31,12 @@ It has two parts:
 
 A set-top box on HDMI never tells the TV its channel, so an HDMI source is only ever `on`. Other apps
 work as far as they publish a media session; what they put in it varies, artwork included. Of the apps
-tested, SVT Play and Plex give artwork (Plex a few seconds after playback starts); SmartTube (its session can't be reached), Netflix, Disney+ and Max don't,
-so for them it comes from the artwork entity, if one is set.
+tested, SVT Play, Plex (a few seconds after playback starts) and SmartTube give artwork; Netflix, Disney+
+and Max don't, so for them it comes from the artwork entity, if one is set.
+
+**SmartTube's artwork** needs its setting *Disable playback notifications* off (Settings → Player →
+Developer options; off by default). With it on, SmartTube never marks its media session active, and the
+app can still read the title and channel but not the artwork.
 
 ## Setup
 
@@ -117,7 +121,8 @@ From a computer, run `./install.sh <webhook id>` again.
 - The app runs as a notification listener, which Android binds at boot and keeps bound. It doesn't read
   notifications.
 - It reads every media session from `dumpsys media_session`. Android's own API for other apps' sessions
-  (`getActiveSessions`) only lists sessions an app marks active, and SmartTube never does. That needs
+  (`getActiveSessions`) only lists sessions an app marks active, which SmartTube doesn't while its
+  *Disable playback notifications* setting is on. That needs
   `android.permission.DUMP`, granted over ADB. The same dump access gives `dumpsys tv_input` (the input on
   screen) and `dumpsys window displays` (the app in front). HDMI-CEC itself is closed to apps (SELinux); a
   CEC device's name comes from Android's TV input framework instead.

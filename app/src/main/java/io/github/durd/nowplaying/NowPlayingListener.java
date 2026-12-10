@@ -22,8 +22,8 @@ import java.util.Objects;
  * Reports what the TV is playing to a Home Assistant webhook.
  *
  * A notification listener only because the system binds it at boot and keeps it bound; its own
- * session API (getActiveSessions) is not used, since it leaves out sessions an app never marks active,
- * and SmartTube never does. The sessions come from `dumpsys media_session` instead, which needs
+ * session API (getActiveSessions) is used only for artwork, since it leaves out sessions an app never
+ * marks active (SmartTube's, while its "Disable playback notifications" setting is on). The sessions come from `dumpsys media_session` instead, which needs
  * android.permission.DUMP granted over ADB (install.sh does both grants).
  *
  * Polls every POLL_MS while the screen is on, plus right after any audio player starts or stops, and

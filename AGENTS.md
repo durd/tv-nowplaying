@@ -56,7 +56,7 @@ The app's settings arrive as a broadcast to `ConfigReceiver` (`--es webhook_id`,
   (copy `custom_components/tv_nowplaying/` into its config, restart, add the integration). The `update`
   entity needs `app/tv-nowplaying.apk` inside the integration directory (gitignored; CI puts it there).
 - Test changes against a real TV and real apps before claiming they work: what Android exposes differs by
-  app (SmartTube never marks its session active, Netflix gives no title, DRM blocks screenshots).
+  app (SmartTube doesn't mark its session active while its *Disable playback notifications* setting is on, Netflix gives no title, DRM blocks screenshots).
 
 ## Releases
 
