@@ -35,7 +35,7 @@ tested, SVT Play, Plex (a few seconds after playback starts) and SmartTube give 
 and Max don't, so for them it comes from the artwork entity, if one is set.
 
 **SmartTube's artwork** needs its setting *Disable playback notifications* off (Settings → Player →
-Developer options; off by default). With it on, SmartTube never marks its media session active, and the
+Developer options; off by default). On the 65OLED706 turning it off shows no notifications. With it on, SmartTube never marks its media session active, and the
 app can still read the title and channel but not the artwork.
 
 ## Setup
