@@ -11,7 +11,6 @@ import android.media.session.MediaSessionManager;
 import android.net.Uri;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
-import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -59,7 +58,7 @@ final class Artwork {
         found = pkg + ":";
         byte[] jpeg = find(pkg, description);
         found += jpeg == null ? " no artwork" : " " + jpeg.length + " B JPEG";
-        if (!found.equals(lastFound)) Log.i(NowPlayingListener.TAG, "artwork " + found);
+        if (!found.equals(lastFound)) Diag.i("artwork " + found);
         lastFound = found;
         return jpeg;
     }
@@ -99,7 +98,7 @@ final class Artwork {
             MediaSessionManager sessions = listener.getSystemService(MediaSessionManager.class);
             controllers.addAll(sessions.getActiveSessions(new ComponentName(listener, NowPlayingListener.class)));
         } catch (RuntimeException e) {
-            Log.w(NowPlayingListener.TAG, "active sessions: " + e);
+            Diag.w("active sessions: " + e);
         }
         int active = controllers.size();
         try {
@@ -111,7 +110,7 @@ final class Artwork {
                 if (token != null) controllers.add(new MediaController(listener, token));
             }
         } catch (RuntimeException e) {
-            Log.w(NowPlayingListener.TAG, "notifications: " + e);
+            Diag.w("notifications: " + e);
         }
         int fromActive = 0;
         int fromNotifications = 0;
@@ -166,7 +165,7 @@ final class Artwork {
             return BitmapFactory.decodeByteArray(data, 0, data.length, o);
         } catch (Exception e) {
             // The link, not the exception's message, can carry tokens: log neither.
-            Log.w(NowPlayingListener.TAG, "artwork link unreadable: " + e.getClass().getSimpleName());
+            Diag.w("artwork link unreadable: " + e.getClass().getSimpleName());
             return null;
         }
     }
@@ -194,7 +193,7 @@ final class Artwork {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             return b.compress(Bitmap.CompressFormat.JPEG, QUALITY, out) ? out.toByteArray() : null;
         } catch (RuntimeException e) {
-            Log.w(NowPlayingListener.TAG, "artwork not encoded: " + e);
+            Diag.w("artwork not encoded: " + e);
             return null;
         }
     }

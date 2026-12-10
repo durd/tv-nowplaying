@@ -23,3 +23,8 @@ APP_LISTENER = f"{APP_PACKAGE}/{APP_PACKAGE}.NowPlayingListener"
 def signal(entry_id: str) -> str:
     """Dispatcher signal for webhook reports to one config entry's entity."""
     return f"{DOMAIN}_{entry_id}"
+
+
+def problems_signal(entry_id: str) -> str:
+    """Dispatcher signal for a change in the app's problems or its silence."""
+    return f"{DOMAIN}_{entry_id}_problems"

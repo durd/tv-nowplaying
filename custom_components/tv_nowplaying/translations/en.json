@@ -45,10 +45,25 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "App problem"
+      }
+    },
     "update": {
       "app": {
         "name": "App"
       }
+    }
+  },
+  "issues": {
+    "dump": {
+      "title": "{name}: the app has lost its DUMP permission",
+      "description": "The app on {name} can't read media sessions or HDMI sources without android.permission.DUMP, which only ADB can grant. Turn on USB debugging on the TV, run `./install.sh` from the tv-nowplaying repository (it grants it again), then turn USB debugging off."
+    },
+    "not_reporting": {
+      "title": "{name}: the app has stopped reporting",
+      "description": "{name} is on, but its app has sent nothing for over 35 minutes, though it reports at least every 15 minutes while the screen is on. Its notification access may be gone, or it can't reach Home Assistant. The TV device's downloaded diagnostics hold the app's last log lines. To check on the TV, turn on USB debugging and run `./tv 'logcat -d -s NowPlaying'`; `./install.sh` sets the app up again."
     }
   }
 }

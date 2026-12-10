@@ -26,7 +26,11 @@ support for other sets that haven't been tested.
 The app POSTs JSON to `/api/webhook/<id>`: `state` (playing, buffering, paused, idle, on, off), `app`,
 `app_name`, `title`, `artist`, `position` (seconds), `position_updated_at` (ISO 8601, UTC), `version`,
 `inputs` (the HDMI ports as `{id, name}`, from 0.5.0), and `artwork` (the session's picture as a base64
-JPEG of at most 512 px, from 0.6.0; never logged or stored in state attributes). Fields
+JPEG of at most 512 px, from 0.6.0; never logged or stored in state attributes), and from 0.7.0
+`problems` (`{code, message}` for each current problem, e.g. `dump`, `media_session`, `tv_input`) and `log`
+(the app's last 30 info and warning lines, which include titles: diagnostics only, never logged or put in
+state attributes). From 0.7.0 the app also re-sends an unchanged report every 15 minutes while the screen is
+on, so the integration can tell a quiet app from a stopped one. Fields
 may be null. Change both sides together, and keep the integration tolerant of reports from older app versions.
 
 The app's settings arrive as a broadcast to `ConfigReceiver` (`--es webhook_id`, `--es ha_url`), guarded by
@@ -50,8 +54,9 @@ The app's settings arrive as a broadcast to `ConfigReceiver` (`--es webhook_id`,
   `GRADLE_USER_HOME`: the writer can miss BOM `.module` files (it missed `junit-bom`'s), and only a fresh
   cache shows that.
 - On a TV: `./install.sh <webhook id> --build` builds, installs and configures it. `./tv '<command>'` runs a
-  shell command; the app logs under the tag `NowPlaying` (`./tv 'logcat -d -s NowPlaying'`). The TV's
-  logcat buffer rotates within minutes: use Home Assistant's history for timelines.
+  shell command; the app logs under the tag `NowPlaying`. The TV's main log buffer holds only seconds, so
+  capture live: `./tv 'timeout 45 logcat -v time -s NowPlaying:I'`. With USB debugging off, the TV
+  device's diagnostics in Home Assistant hold the app's last 30 lines; use HA's history for timelines.
 - Integration: there are no unit tests yet. Check with `python3 -m py_compile` and on a real Home Assistant
   (copy `custom_components/tv_nowplaying/` into its config, restart, add the integration). The `update`
   entity needs `app/tv-nowplaying.apk` inside the integration directory (gitignored; CI puts it there).

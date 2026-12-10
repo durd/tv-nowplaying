@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.util.Log;
 
 /**
  * Takes the settings over ADB, since the app has no UI:
@@ -31,7 +30,7 @@ public class ConfigReceiver extends BroadcastReceiver {
         if (id != null) edit.putString(WEBHOOK_ID, id.trim());
         if (intent.hasExtra(HA_URL)) edit.putString(HA_URL, intent.getStringExtra(HA_URL).trim());
         edit.commit();
-        Log.i(NowPlayingListener.TAG, "configured: webhook id " + (id == null ? "unchanged" : "set")
+        Diag.i("configured: webhook id " + (id == null ? "unchanged" : "set")
                 + ", Home Assistant " + (prefs(context).getString(HA_URL, "").isEmpty() ? "over mDNS" : "set"));
         setResultData("ok");
         NowPlayingListener.reconfigure();

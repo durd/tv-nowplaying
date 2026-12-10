@@ -3,7 +3,6 @@ package io.github.durd.nowplaying;
 import android.content.Context;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
-import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -38,31 +37,38 @@ final class Hdmi {
     /** An "on" report for the HDMI source on screen, or null when none is. */
     static NowPlayingListener.Report read(Context context) {
         try {
-            String inputId = mainInput();
-            if (inputId == null) return null;
-            TvInputManager tv = context.getSystemService(TvInputManager.class);
-            TvInputInfo input = tv.getTvInputInfo(inputId);
-            if (input == null || input.getType() != TvInputInfo.TYPE_HDMI) return null;
-            // The input session stays open while another app is in front, so check what has focus.
-            String front = focusedApp();
-            if (!VIEWER.equals(front)) return null;
-            NowPlayingListener.Report r = new NowPlayingListener.Report();
-            r.state = "on";
-            r.app = VIEWER;
-            r.title = label(context, input);
-            // The CEC device behind this port, if it has one.
-            for (TvInputInfo child : tv.getTvInputList()) {
-                if (input.getId().equals(child.getParentId())) {
-                    r.appName = label(context, child);
-                    break;
-                }
-            }
-            if (r.appName == null) r.appName = r.title;
+            NowPlayingListener.Report r = readInput(context);
+            Diag.problem("tv_input", null);
             return r;
         } catch (Exception e) {
-            Log.w(NowPlayingListener.TAG, "reading the TV input failed", e);
+            Diag.problem("tv_input", "reading the input on screen fails (" + e.getClass().getSimpleName()
+                    + "): HDMI sources are not reported");
             return null;
         }
+    }
+
+    private static NowPlayingListener.Report readInput(Context context) throws Exception {
+        String inputId = mainInput();
+        if (inputId == null) return null;
+        TvInputManager tv = context.getSystemService(TvInputManager.class);
+        TvInputInfo input = tv.getTvInputInfo(inputId);
+        if (input == null || input.getType() != TvInputInfo.TYPE_HDMI) return null;
+        // The input session stays open while another app is in front, so check what has focus.
+        String front = focusedApp();
+        if (!VIEWER.equals(front)) return null;
+        NowPlayingListener.Report r = new NowPlayingListener.Report();
+        r.state = "on";
+        r.app = VIEWER;
+        r.title = label(context, input);
+        // The CEC device behind this port, if it has one.
+        for (TvInputInfo child : tv.getTvInputList()) {
+            if (input.getId().equals(child.getParentId())) {
+                r.appName = label(context, child);
+                break;
+            }
+        }
+        if (r.appName == null) r.appName = r.title;
+        return r;
     }
 
     /**
@@ -77,8 +83,10 @@ final class Hdmi {
                     ports.add(new String[] {input.getId(), label(context, input)});
                 }
             }
+            Diag.problem("hdmi_ports", null);
         } catch (Exception e) {
-            Log.w(NowPlayingListener.TAG, "listing the TV inputs failed", e);
+            Diag.problem("hdmi_ports", "listing the HDMI ports fails (" + e.getClass().getSimpleName()
+                    + "): Home Assistant can't switch to them");
         }
         ports.sort((a, b) -> a[1].compareTo(b[1]));
         return ports;

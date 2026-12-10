@@ -102,9 +102,15 @@ From a computer, run `./install.sh <webhook id>` again.
 
 ## Troubleshooting
 
+- **The App problem sensor** (on the TV's device, under Diagnostic) turns on when the app reports a problem
+  or, from app 0.7.0, when the TV is on and the app has sent nothing for 35 minutes (it reports at least
+  every 15 minutes while the screen is on). Its attributes say what's wrong; the ones only ADB can fix also
+  show under Settings → Repairs. **Download diagnostics** on the TV's device gives the app's last 30 log
+  lines, without USB debugging.
 - **"The TV must be on"**: installing needs the TV on and the Android Debug Bridge entity connected.
-- **"Installed but has not reported"**: check the app's log, `./tv 'logcat -d -s NowPlaying'` from the
-  cloned repo. `no webhook id yet` means the id didn't arrive: install again. If Home Assistant isn't
+- **"Installed but has not reported"**: check the app's log from the cloned repo,
+  `./tv 'timeout 45 logcat -v time -s NowPlaying:I'` (the TV's log only keeps seconds, so this watches it
+  live). `no webhook id yet` means the id didn't arrive: install again. If Home Assistant isn't
   found over mDNS, give its address (it must be the address the TV can reach directly, not a reverse
   proxy):
   ```sh

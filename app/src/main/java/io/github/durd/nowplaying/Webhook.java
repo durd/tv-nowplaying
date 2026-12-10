@@ -4,7 +4,6 @@ import android.content.Context;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.util.Base64;
-import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -16,6 +15,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -39,7 +39,7 @@ final class Webhook {
     /** Finds Home Assistant if it is not known yet. Blocks for up to DISCOVER_S; call off the main thread. */
     boolean connect() {
         if (webhookId().isEmpty()) {
-            Log.w(NowPlayingListener.TAG, "no webhook id yet; see ConfigReceiver");
+            Diag.w("no webhook id yet; see ConfigReceiver");
             return false;
         }
         String url = ConfigReceiver.prefs(context).getString(ConfigReceiver.HA_URL, "");
@@ -62,13 +62,13 @@ final class Webhook {
                 out.write(body);
             }
             int code = c.getResponseCode();
-            Log.i(NowPlayingListener.TAG, "sent " + r.state + " " + r.app + " \"" + r.title + "\" at "
+            Diag.i("sent " + r.state + " " + r.app + " \"" + r.title + "\" at "
                     + r.positionMs + " ms" + (r.artwork == null ? "" : ", artwork " + r.artwork.length + " B")
                     + " -> " + code);
             // HA answers 200 for any webhook id, known or not, so this only proves HA is there.
             if (code == 200) return true;
         } catch (Exception e) {
-            Log.w(NowPlayingListener.TAG, "send to " + base + " failed: " + e);
+            Diag.w("send to " + base + " failed: " + e);
         } finally {
             if (c != null) c.disconnect();
         }
@@ -106,6 +106,12 @@ final class Webhook {
             ports.put(new JSONObject().put("id", input[0]).put("name", input[1]));
         }
         j.put("inputs", ports);
+        JSONArray problems = new JSONArray();
+        for (Map.Entry<String, String> p : r.problems.entrySet()) {
+            problems.put(new JSONObject().put("code", p.getKey()).put("message", p.getValue()));
+        }
+        j.put("problems", problems);
+        j.put("log", new JSONArray(Diag.lines()));
         return j;
     }
 
@@ -129,14 +135,14 @@ final class Webhook {
 
                     @Override
                     public void onResolveFailed(NsdServiceInfo s, int error) {
-                        Log.w(NowPlayingListener.TAG, "resolve " + s.getServiceName() + " failed: " + error);
+                        Diag.w("resolve " + s.getServiceName() + " failed: " + error);
                     }
                 });
             }
 
             @Override
             public void onStartDiscoveryFailed(String type, int error) {
-                Log.w(NowPlayingListener.TAG, "mDNS discovery failed: " + error);
+                Diag.w("mDNS discovery failed: " + error);
                 done.countDown();
             }
 
@@ -156,7 +162,7 @@ final class Webhook {
         } catch (IllegalArgumentException ignored) {
             // discovery never started
         }
-        Log.i(NowPlayingListener.TAG, "Home Assistant: " + found.get());
+        Diag.i("Home Assistant: " + found.get());
         return found.get();
     }
 }
