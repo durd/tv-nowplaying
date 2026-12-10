@@ -73,6 +73,10 @@ app can still read the title and channel but not the artwork.
      reliably, but a level set from a slider lands a step or two off and then jumps back.
 4. **Turn the TV on**, open the new device's **App** update entity and press **Install**. It takes about
    15 seconds and finishes when the app's first report arrives.
+5. **Pair the app with the TV for playback keys** (app 0.7.0 and later, optional but recommended): TV Now
+   Playing → **Configure** → *Pair with the TV for playback keys* → **Submit**. The TV shows a PIN: type
+   it into the next form. Play, pause and stop then reach every app the way the remote's keys do. Without
+   pairing they go through Android's media sessions, which SVT Play and Plex ignore.
 
 That's it: the media player shows what the TV is playing within a few seconds of any change.
 
@@ -91,6 +95,7 @@ Instead of step 4 above, for example without the Android Debug Bridge integratio
    webhook id. The TV is found over mDNS; with more than one TV, or to use a host name, set `TV_HOST` (or
    `tv.host=` in `local.properties`).
 3. The first time, the TV asks *Allow USB debugging?* for this computer: tick *Always allow* and accept.
+4. Pair the app for playback keys as in step 5 of A.
 
 `./install.sh <webhook id> --build` builds the app instead (needs JDK 17 and the Android SDK; by default
 Homebrew's `openjdk@17` and `android-commandlinetools`, else set `JAVA_HOME` and `ANDROID_HOME`).
@@ -145,8 +150,15 @@ From a computer, run `./install.sh <webhook id>` again.
   Assistant answers it the moment a command is queued, or after 25 s with none, and the app asks again:
   commands arrive at once, and nothing listens on the TV. The app runs only its fixed commands, with
   ports and apps checked against what is on the TV. HDMI ports open the way the TV's own source menu
-  does; playback goes to the playing app's session (or as a media key); volume goes through Android,
-  which passes it on to a sound bar on ARC.
+  does; volume goes through Android, which passes it on to a sound bar on ARC.
+- Playback goes as the remote's keys (Play, Pause, Stop, Next, Previous) through the TV's own API, the one
+  the Philips TV integration uses (JointSpace), called on the TV itself at `127.0.0.1:1926`. Apps take
+  these as they take the remote's keys, so Stop does whatever the app does with the remote's stop key.
+  Unpaired, or if a key fails, playback goes to the playing app's media session (or as a media key),
+  which only some apps obey (SmartTube does; SVT Play and Plex don't).
+- Pairing with that API is Philips' own: the app asks to pair, the TV shows a PIN, Home Assistant passes
+  the PIN to the app as a command, and the app signs it with Philips' shared key (a public constant,
+  published in open-source clients). The credentials it gets back stay in the app.
 - Android only lets a background app open a screen (a port, an app) if it may display over other apps.
   The app never draws anything; the grant (`appops set … SYSTEM_ALERT_WINDOW allow`) is given over ADB
   by both install paths.
@@ -164,6 +176,10 @@ From a computer, run `./install.sh <webhook id>` again.
   those, when Home Assistant asks.
 - **DUMP** lets the app read Android's system diagnostics. It only ever sends the fields above and the
   artwork of what plays, and only to your Home Assistant.
+- **The pairing with the TV's API** lets the app send remote-control keys. Its credentials stay in the
+  app's private storage on the TV: they are never sent to Home Assistant or logged. The app reaches the
+  API only at `127.0.0.1`, accepting the TV's self-signed certificate for that address alone. If the TV
+  stops accepting the pairing, a repair asks you to pair again.
 - **The webhook id** is the only thing that stands between the local network and setting what the TV
   reports, or taking the commands meant for it. Treat it like a password.
 
