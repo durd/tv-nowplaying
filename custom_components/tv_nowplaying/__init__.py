@@ -49,13 +49,21 @@ class TvData:
         """
         if self.last_report is None or "problems" not in self.report:
             return False
-        if dt_util.utcnow() - self.last_report < NOT_REPORTING_AFTER:
-            return False
+        now = dt_util.utcnow()
         control = hass.states.get(control_entity) if control_entity else None
-        if control is not None:
-            return control.state not in (STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN)
-        # No control entity to ask: go by the app's own last word.
-        return self.report.get("state") != "off"
+        control_on = control is not None and control.state not in (STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN)
+        if self.report.get("state") == "off":
+            # Screen off: the app stops checking, so silence is expected, unless the TV has come on since
+            # (by the control entity, which a lag can't turn into a false alarm: it must change after "off").
+            return (
+                control_on
+                and control.last_changed > self.last_report
+                and now - control.last_changed >= NOT_REPORTING_AFTER
+            )
+        if now - self.last_report < NOT_REPORTING_AFTER:
+            return False
+        # No control entity to ask: go by the app's own last word, which isn't "off".
+        return control_on if control is not None else True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TvNowPlayingConfigEntry) -> bool:

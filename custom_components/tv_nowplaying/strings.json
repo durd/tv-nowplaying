@@ -63,7 +63,7 @@
     },
     "not_reporting": {
       "title": "{name}: the app has stopped reporting",
-      "description": "{name} is on, but its app has sent nothing for over 35 minutes, though it reports at least every 15 minutes while the screen is on. Its notification access may be gone, or it can't reach Home Assistant. The TV device's downloaded diagnostics hold the app's last log lines. To check on the TV, turn on USB debugging and run `./tv 'logcat -d -s NowPlaying'`; `./install.sh` sets the app up again."
+      "description": "{name} is on, but its app has sent nothing for over 35 minutes, though it reports at least every 15 minutes while the screen is on. Its notification access may be gone, or it can't reach Home Assistant. The TV device's downloaded diagnostics hold the app's last log lines. To check on the TV, turn on USB debugging and run `./tv 'timeout 45 logcat -v time -s NowPlaying:I'`; `./install.sh` sets the app up again."
     }
   }
 }

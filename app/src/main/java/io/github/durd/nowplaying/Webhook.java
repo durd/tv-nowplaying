@@ -68,7 +68,10 @@ final class Webhook {
             // HA answers 200 for any webhook id, known or not, so this only proves HA is there.
             if (code == 200) return true;
         } catch (Exception e) {
-            Diag.w("send to " + base + " failed: " + e);
+            // An error's text can hold the request URL, and with it the webhook id.
+            String error = String.valueOf(e);
+            if (!webhookId().isEmpty()) error = error.replace(webhookId(), "<webhook id>");
+            Diag.w("send to " + base + " failed: " + error);
         } finally {
             if (c != null) c.disconnect();
         }
