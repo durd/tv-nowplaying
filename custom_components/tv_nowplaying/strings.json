@@ -17,7 +17,7 @@
           "control_entity": "Power, volume, inputs and play/pause go to this entity, and the TV reads off when it does. Usually the Philips TV integration's.",
           "artwork_entity": "Its picture is shown as artwork, e.g. the Android Debug Bridge integration's screenshot.",
           "plex_entity": "While Plex plays on the TV, its poster and episode details are used.",
-          "adb_entity": "Used to install and update the app on the TV. The TV must have accepted this integration's ADB key.",
+          "adb_entity": "Used to install the app on the TV the first time. From app 0.8.0 the app updates itself from the \"App\" update entity without it: the TV asks to confirm.",
           "volume_steps_only": "Show volume up/down instead of a slider. For a sound bar on HDMI ARC, where a slider lands off and jumps back."
         }
       }

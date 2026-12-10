@@ -141,6 +141,12 @@ public class NowPlayingListener extends NotificationListenerService {
         });
     }
 
+    /** resend() on the current instance, for receivers outside it. */
+    static void resendCurrent() {
+        NowPlayingListener l = owner;
+        if (l != null) l.resend();
+    }
+
     /** Sends the current report even if unchanged, e.g. to a Home Assistant that has just restarted. */
     void resend() {
         Handler h = handler;

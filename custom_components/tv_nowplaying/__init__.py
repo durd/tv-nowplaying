@@ -20,7 +20,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_CONTROL_ENTITY, DOMAIN, problems_signal, signal
+from .const import APK, CONF_CONTROL_ENTITY, DOMAIN, problems_signal, signal
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.MEDIA_PLAYER, Platform.UPDATE]
@@ -38,6 +38,8 @@ LISTENING_GAP = timedelta(seconds=5)
 COMMAND_EXPIRES = timedelta(seconds=10)
 # How long a step of pairing with the TV's own API waits for the app's answer.
 PAIR_TIMEOUT = 20
+# How long an update by the app itself may take: the TV asks "Install?", answered with the remote.
+UPDATE_TIMEOUT = 300
 
 type TvNowPlayingConfigEntry = ConfigEntry[TvData]
 
@@ -80,6 +82,23 @@ class TvData:
         except TimeoutError:
             return None
         return remote
+
+    async def update(self, sha256: str, version: str) -> str | None:
+        """Has the app update itself; None once it reports `version`, else why it failed."""
+        command = {"type": "update", "sha256": sha256, "id": secrets.randbelow(2**31)}
+        self.send(command)
+        try:
+            async with asyncio.timeout(UPDATE_TIMEOUT):
+                while True:
+                    if self.report.get("version") == version:
+                        return None
+                    answer = self.report.get("update") or {}
+                    if answer.get("done") == command["id"] and answer.get("error"):
+                        return str(answer["error"])
+                    self.reported.clear()
+                    await self.reported.wait()
+        except TimeoutError:
+            return f"no new version reported within {UPDATE_TIMEOUT} s: was the install confirmed on the TV?"
 
     async def wait_for_commands(self) -> list[dict[str, Any]]:
         """The app's request for commands: answered as soon as there are some, else empty after a while."""
@@ -138,6 +157,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: TvNowPlayingConfigEntry)
 
     async def handle(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response | None:
         if request.method == "GET":
+            if request.query.get("file") == "apk":
+                # The app bundled here, for the app to update itself (behind the same webhook id).
+                if not APK.exists():
+                    return web.Response(status=404)
+                body = await hass.async_add_executor_job(APK.read_bytes)
+                return web.Response(body=body, content_type="application/vnd.android.package-archive")
             return web.json_response({"commands": await data.wait_for_commands()})
         try:
             report = await request.json()
