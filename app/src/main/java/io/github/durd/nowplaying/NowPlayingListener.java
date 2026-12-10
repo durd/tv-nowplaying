@@ -14,6 +14,7 @@ import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import android.util.Log;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -21,8 +22,8 @@ import java.util.Objects;
  * Reports what the TV is playing to a Home Assistant webhook.
  *
  * A notification listener only because the system binds it at boot and keeps it bound; its own
- * session API (getActiveSessions) is not used, since it leaves out sessions an app never marks active,
- * and SmartTube never does. The sessions come from `dumpsys media_session` instead, which needs
+ * session API (getActiveSessions) is used only for artwork, since it leaves out sessions an app never
+ * marks active (SmartTube's, while its "Disable playback notifications" setting is on). The sessions come from `dumpsys media_session` instead, which needs
  * android.permission.DUMP granted over ADB (install.sh does both grants).
  *
  * Polls every POLL_MS while the screen is on, plus right after any audio player starts or stops, and
@@ -38,6 +39,7 @@ public class NowPlayingListener extends NotificationListenerService {
     private volatile HandlerThread thread;
     private volatile Handler handler;
     private Webhook webhook;
+    private Artwork artwork;
     private Report last;
     private long lastSentAt;   // elapsedRealtime of the last send
 
@@ -90,6 +92,7 @@ public class NowPlayingListener extends NotificationListenerService {
         thread.start();
         handler = new Handler(thread.getLooper());
         webhook = new Webhook(this);
+        artwork = new Artwork(this);
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
         registerReceiver(screen, f, null, handler);
@@ -134,10 +137,15 @@ public class NowPlayingListener extends NotificationListenerService {
     private Report read() {
         Report session = Sessions.read();
         if (session == null || "playing".equals(session.state) || "buffering".equals(session.state)) {
-            return session;
+            return withArtwork(session);
         }
         Report hdmi = Hdmi.read(this);
-        return hdmi != null ? hdmi : session;
+        return hdmi != null ? hdmi : withArtwork(session);
+    }
+
+    private Report withArtwork(Report r) {
+        if (r != null) r.artwork = artwork.read(r.app, r.description);
+        return r;
     }
 
     private void check(Report now) {
@@ -183,6 +191,8 @@ public class NowPlayingListener extends NotificationListenerService {
         String title;
         String artist;       // channel for YouTube, show or artist where the app gives one
         long positionMs = -1;
+        byte[] artwork;      // JPEG
+        String description;  // the session's metadata as dumpsys printed it, to find its artwork; not sent
 
         static Report off() {
             Report r = new Report();
@@ -192,7 +202,9 @@ public class NowPlayingListener extends NotificationListenerService {
 
         boolean sameAs(Report o) {
             return state.equals(o.state) && Objects.equals(app, o.app)
-                    && Objects.equals(title, o.title) && Objects.equals(artist, o.artist);
+                    && Objects.equals(title, o.title) && Objects.equals(artist, o.artist)
+                    // Apps often set the picture a moment after the title: that is a change to send too.
+                    && Arrays.equals(artwork, o.artwork);
         }
     }
 }

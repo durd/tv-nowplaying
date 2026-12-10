@@ -24,8 +24,9 @@ support for other sets that haven't been tested.
 ## The contract between the two parts
 
 The app POSTs JSON to `/api/webhook/<id>`: `state` (playing, buffering, paused, idle, on, off), `app`,
-`app_name`, `title`, `artist`, `position` (seconds), `position_updated_at` (ISO 8601, UTC), `version`, and
-`inputs` (the HDMI ports as `{id, name}`, from 0.5.0). Fields
+`app_name`, `title`, `artist`, `position` (seconds), `position_updated_at` (ISO 8601, UTC), `version`,
+`inputs` (the HDMI ports as `{id, name}`, from 0.5.0), and `artwork` (the session's picture as a base64
+JPEG of at most 512 px, from 0.6.0; never logged or stored in state attributes). Fields
 may be null. Change both sides together, and keep the integration tolerant of reports from older app versions.
 
 The app's settings arrive as a broadcast to `ConfigReceiver` (`--es webhook_id`, `--es ha_url`), guarded by
@@ -55,7 +56,7 @@ The app's settings arrive as a broadcast to `ConfigReceiver` (`--es webhook_id`,
   (copy `custom_components/tv_nowplaying/` into its config, restart, add the integration). The `update`
   entity needs `app/tv-nowplaying.apk` inside the integration directory (gitignored; CI puts it there).
 - Test changes against a real TV and real apps before claiming they work: what Android exposes differs by
-  app (SmartTube never marks its session active, Netflix gives no title, DRM blocks screenshots).
+  app (SmartTube doesn't mark its session active while its *Disable playback notifications* setting is on, Netflix gives no title, DRM blocks screenshots).
 
 ## Releases
 

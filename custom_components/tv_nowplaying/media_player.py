@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 from datetime import datetime
 import hashlib
 from urllib.parse import quote
@@ -72,9 +74,22 @@ FORWARDED = (
 # Last report attributes kept across a restart (what the app sends, under this entity's names).
 RESTORED = {"app": "app_id", "app_name": "app_name", "title": "media_title", "artist": "media_artist"}
 
+# The app sends JPEGs of at most 512 px a side, well under this; anything bigger is ignored.
+MAX_ARTWORK = 1024 * 1024
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([TvNowPlaying(entry)])
+
+
+def _jpeg(artwork: Any) -> bytes | None:
+    """The app's base64 artwork as bytes; None when absent (older apps), malformed or too large."""
+    if not isinstance(artwork, str) or not artwork or len(artwork) > MAX_ARTWORK * 4 // 3 + 4:
+        return None
+    try:
+        return base64.b64decode(artwork, validate=True)
+    except (binascii.Error, ValueError):
+        return None
 
 
 class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
@@ -97,6 +112,10 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
         if entry.options.get(CONF_VOLUME_STEPS_ONLY):
             self._forwarded &= ~MediaPlayerEntityFeature.VOLUME_SET
         self._report: dict[str, Any] = {}
+        # The app's artwork for what it reports (app 0.6.0 and later): a JPEG and a short hash of it. Kept in
+        # memory only, never in state attributes, so the recorder never stores it.
+        self._art: bytes | None = None
+        self._art_hash: str | None = None
         self._attr_unique_id = entry.entry_id
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name=entry.title)
 
@@ -113,7 +132,9 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
 
     @callback
     def _on_report(self, report: dict[str, Any]) -> None:
-        self._report = report
+        self._report = {k: v for k, v in report.items() if k != "artwork"}
+        self._art = _jpeg(report.get("artwork"))
+        self._art_hash = hashlib.sha256(self._art).hexdigest()[:16] if self._art else None
         if isinstance(inputs := report.get("inputs"), list):
             self._inputs = {i["name"]: i["id"] for i in inputs if isinstance(i, dict) and i.get("name") and i.get("id")}
         self.async_write_ha_state()
@@ -148,13 +169,16 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
             return state
         return None
 
-    def _artwork_state(self) -> State | None:
-        """The entity whose picture is the artwork: Plex while it plays, else the artwork entity."""
+    def _artwork_source(self) -> State | bytes | None:
+        """The artwork: Plex's picture while it plays, else the app's own, else the artwork entity's picture."""
         if self.state in (None, MediaPlayerState.OFF):
             return None
-        for state in (self._plex_state(), self._state_of(self._artwork)):
-            if state and state.attributes.get(ATTR_ENTITY_PICTURE):
-                return state
+        if (plex := self._plex_state()) and plex.attributes.get(ATTR_ENTITY_PICTURE):
+            return plex
+        if self._art:
+            return self._art
+        if (state := self._state_of(self._artwork)) and state.attributes.get(ATTR_ENTITY_PICTURE):
+            return state
         return None
 
     # State ---------------------------------------------------------------------------------------
@@ -256,16 +280,21 @@ class TvNowPlaying(MediaPlayerEntity, RestoreEntity):
 
     @property
     def media_image_hash(self) -> str | None:
-        # The source entity's picture URL changes with its image (a cache-busting parameter), so its
-        # hash tells browsers when to fetch again.
-        if (state := self._artwork_state()) is None:
+        # A source entity's picture URL changes with its image (a cache-busting parameter), so its hash
+        # tells browsers when to fetch again.
+        source = self._artwork_source()
+        if isinstance(source, bytes):
+            return self._art_hash
+        if source is None:
             return None
-        return hashlib.sha256(state.attributes[ATTR_ENTITY_PICTURE].encode()).hexdigest()[:16]
+        return hashlib.sha256(source.attributes[ATTR_ENTITY_PICTURE].encode()).hexdigest()[:16]
 
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
-        """Fetched server-side from the source entity, so no tokenised URL is handed out."""
-        state = self._artwork_state()
-        entity = self.hass.data[DATA_COMPONENT].get_entity(state.entity_id) if state else None
+        """The app's JPEG, or fetched server-side from the source entity, so no tokenised URL is handed out."""
+        source = self._artwork_source()
+        if isinstance(source, bytes):
+            return source, "image/jpeg"
+        entity = self.hass.data[DATA_COMPONENT].get_entity(source.entity_id) if source else None
         if entity is None:
             return None, None
         return await entity.async_get_media_image()

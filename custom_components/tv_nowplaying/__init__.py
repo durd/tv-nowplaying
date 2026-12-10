@@ -28,7 +28,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return web.Response(status=400)
         if not isinstance(report, dict) or "state" not in report:
             return web.Response(status=400)
-        _LOGGER.debug("Report: %s", report)
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            art = report.get("artwork")
+            _LOGGER.debug("Report: %s", report | {"artwork": f"{len(art)} chars"} if isinstance(art, str) else report)
         async_dispatcher_send(hass, signal(entry.entry_id), report)
         return None
 
