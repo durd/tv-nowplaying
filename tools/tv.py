@@ -4,6 +4,7 @@
 Usage:
     tv.py <shell command>      run one shell command, print its output
     tv.py --install <apk>      push the APK and install it (pm install -r)
+    tv.py --pull <path> [dest] copy a file from the TV (to dest, a file or directory; else here)
     tv.py --find               list the Philips TVs found on the network
 
 The TV is TV_HOST (host or host:port, ADB port 5555 by default), else tv.host in local.properties, else
@@ -15,6 +16,7 @@ makes the TV ask "Allow USB debugging?"; choose "Always allow".
 import base64
 import hashlib
 import os
+import shlex
 import sys
 import time
 
@@ -115,6 +117,27 @@ def install(dev, apk):
         sys.exit(1)
 
 
+def pull(dev, path, dest=None):
+    name = os.path.basename(path.rstrip("/"))
+    if dest is None:
+        dest = name
+    elif os.path.isdir(dest):
+        dest = os.path.join(dest, name)
+    quoted = shlex.quote(path)
+    # md5sum first: it also says plainly when the file is missing or unreadable.
+    out = dev.shell(f"md5sum {quoted} 2>&1")
+    remote_md5 = out.split()[:1]
+    if len(remote_md5[0] if remote_md5 else "") != 32:
+        sys.exit(out.strip() or f"cannot read {path}")
+    # base64 over a shell command, like install(): no ADB sync. b64decode skips the line breaks.
+    data = base64.b64decode(dev.shell(f"base64 {quoted}", read_timeout_s=600.0, decode=False))
+    if [hashlib.md5(data).hexdigest()] != remote_md5:
+        sys.exit(f"copy of {path} does not match the TV's; nothing written")
+    with open(dest, "wb") as f:
+        f.write(data)
+    print(f"{path} -> {dest} ({len(data)} bytes)")
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
@@ -127,6 +150,8 @@ def main():
     try:
         if args[0] == "--install" and len(args) == 2:
             install(dev, args[1])
+        elif args[0] == "--pull" and len(args) in (2, 3):
+            pull(dev, *args[1:])
         else:
             print(dev.shell(" ".join(args), read_timeout_s=120.0), end="")
     finally:
