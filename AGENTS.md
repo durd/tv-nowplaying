@@ -8,9 +8,9 @@ Two parts that ship together (see README.md for what they do and why):
 
 - `app/`: a headless Android TV app (plain Java, no Kotlin, no AndroidX) that reads media sessions and
   the HDMI input through `dumpsys` and posts changes to a Home Assistant webhook.
-- `custom_components/tv_nowplaying/`: a Home Assistant integration (config flow, `media_player` and
-  `update` platforms) that receives those reports and installs the app: by the app itself from 0.8.0, else
-  through the Android Debug Bridge integration.
+- `custom_components/tv_nowplaying/`: a Home Assistant integration (config flow, diagnostics, and
+  `media_player`, `binary_sensor` and `update` platforms) that receives those reports and installs the app:
+  by the app itself from 0.8.0, else through the Android Debug Bridge integration.
 - `tools/tv.py`, `./tv`, `install.sh`: ADB over TCP from a computer, via Python `adb_shell` (never the
   `adb` binary: its own key makes the TV ask "Allow USB debugging?" again).
 
